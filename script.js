@@ -389,3 +389,63 @@ document.getElementById('checkoutPaymentButton').addEventListener('click',async(
  refresh();
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 })();
+
+
+/* Read the published offer and privacy inside a viewport-sized modal.
+   Only the iframe scrolls: the close button stays visible at all times. */
+(()=>{
+ const modal=document.getElementById('legalModal');
+ const frame=document.getElementById('legalModalFrame');
+ const title=document.getElementById('legalModalTitle');
+ const close=document.getElementById('legalModalClose');
+ if(!modal||!frame||!title||!close)return;
+
+ const pages=new Map([
+  [new URL('./offer.html',document.baseURI).pathname,'Публичная оферта Artems Carbon'],
+  [new URL('./privacy.html',document.baseURI).pathname,'Политика обработки персональных данных']
+ ]);
+ let opener=null;
+
+ document.addEventListener('click',event=>{
+  // Let explicit "open in a new tab" gestures work normally.
+  if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  const target=event.target;
+  if(!(target instanceof Element))return;
+  const anchor=target.closest('a[href]');
+  if(!anchor)return;
+  const url=new URL(anchor.href,document.baseURI);
+  if(url.origin!==location.origin||!pages.has(url.pathname))return;
+  event.preventDefault();
+  opener=anchor;
+  const heading=pages.get(url.pathname);
+  title.textContent=heading;
+  frame.title=heading;
+  frame.src=url.pathname+'?embed=1';
+  if(!modal.open)modal.showModal();
+  close.focus();
+ });
+
+ // The embedded document offers links between the two policies.
+ // Keep the dialog heading correct if the reader switches pages.
+ frame.addEventListener('load',()=>{
+  try{
+   const heading=pages.get(frame.contentWindow.location.pathname);
+   if(heading){title.textContent=heading;frame.title=heading;}
+  }catch{ /* Only same-origin documents are offered here. */ }
+ });
+
+ close.addEventListener('click',()=>modal.close());
+ // Escape works even while keyboard focus is inside the iframe.
+ window.addEventListener('message',event=>{
+  if(event.origin===location.origin&&event.source===frame.contentWindow&&
+     event.data?.type==='artems-legal-close'&&modal.open)modal.close();
+ });
+ modal.addEventListener('click',event=>{
+  if(event.target===modal)modal.close();
+ });
+ modal.addEventListener('close',()=>{
+  frame.removeAttribute('src');
+  if(opener?.isConnected)opener.focus();
+  opener=null;
+ });
+})();

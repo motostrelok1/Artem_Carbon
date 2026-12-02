@@ -968,3 +968,37 @@ footer .footer-legal a:hover{color:#ff6f79}
 .product-checkout-legal label{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
 .product-checkout-legal input{width:17px;height:17px;margin:2px 0 0;accent-color:#f22532;flex:none}
 @media(max-width:550px){footer .footer-legal{justify-content:center}footer .footer-legal a{display:block}}
+
+
+/* Legal documents: full-height, keyboard accessible dialog. The iframe is the
+   only scrollable region, so the close control never leaves the viewport. */
+.legal-modal{box-sizing:border-box;position:fixed;margin:auto;
+ width:min(980px,calc(100vw - 20px));max-width:none;
+ height:calc(100dvh - 20px);max-height:calc(100dvh - 20px);
+ padding:0;background:#101115;color:#fff;border:1px solid #55565e;
+ box-shadow:0 25px 90px #000e;overflow:hidden}
+.legal-modal:not([open]){display:none}
+.legal-modal[open]{display:flex;flex-direction:column}
+.legal-modal::backdrop{background:rgba(0,0,0,.84);backdrop-filter:blur(5px)}
+.legal-modal-header{position:relative;flex:0 0 auto;min-height:78px;
+ display:flex;align-items:center;justify-content:space-between;gap:14px;
+ padding:14px 18px 14px 25px;border-bottom:1px solid #464650;background:#17181e}
+.legal-modal-heading{min-width:0}
+.legal-modal-heading>span{display:block;color:#fa525f;font-size:10px;
+ font-weight:900;letter-spacing:1.3px}
+.legal-modal-heading h2{font-size:clamp(17px,2.7vw,26px);letter-spacing:-.4px;
+ line-height:1.2;margin:5px 0 0;color:#fff}
+.legal-modal-close{flex:0 0 auto;display:grid;place-items:center;
+ width:48px;height:48px;border:1px solid #777881;border-radius:7px;
+ background:#272930;color:#fff;font-size:23px;line-height:1;cursor:pointer}
+.legal-modal-close:hover,.legal-modal-close:focus-visible{border-color:#f22532;
+ outline:2px solid #f22532;outline-offset:2px;background:#38303a}
+.legal-modal-frame{display:block;flex:1 1 auto;min-height:0;
+ width:100%;border:0;background:#0e0f12}
+@media(max-width:600px){
+ .legal-modal{width:calc(100vw - 8px);height:calc(100dvh - 8px);
+  max-height:calc(100dvh - 8px)}
+ .legal-modal-header{min-height:68px;padding:10px 12px}
+ .legal-modal-close{width:46px;height:46px}
+ .legal-modal-heading h2{font-size:17px}
+}

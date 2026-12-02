@@ -56,3 +56,34 @@ test('buyers export and list require an authenticated admin session',async()=>{
  assert.match(js,/buyersSearch/);
  assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
+
+
+test('legal links in footer and both checkouts open a full-height scrollable dialog',async()=>{
+ const home=await site('index.html');
+ const js=await site('script.js');
+ const css=await site('styles.css');
+ const embeddedCss=await site('legal-docs.css');
+ const offer=await site('offer.html');
+ const privacy=await site('privacy.html');
+ assert.match(home,/<dialog id="legalModal" class="legal-modal"/);
+ assert.match(home,/id="legalModalTitle"/);
+ assert.match(home,/id="legalModalClose"[^>]*aria-label="Закрыть документ"/);
+ assert.match(home,/<iframe id="legalModalFrame"[^>]*title="Юридический документ"/);
+ assert.match(js,/new URL\('\.\/offer\.html',document\.baseURI\)/);
+ assert.match(js,/new URL\('\.\/privacy\.html',document\.baseURI\)/);
+ assert.match(js,/frame\.src=url\.pathname\+'\?embed=1'/);
+ assert.match(js,/modal\.showModal\(\)/);
+ assert.match(js,/modal\.close\(\)/);
+ assert.match(js,/opener\.focus\(\)/);
+ assert.match(js,/event\.source===frame\.contentWindow/);
+ assert.match(css,/\.legal-modal\[open\]\{display:flex;flex-direction:column\}/);
+ assert.match(css,/height:calc\(100dvh - 20px\)/);
+ assert.match(css,/\.legal-modal-frame\{[^}]*flex:1 1 auto;min-height:0/s);
+ assert.match(css,/\.legal-modal-header\{[^}]*flex:0 0 auto/s);
+ assert.match(embeddedCss,/\.legal-embedded \.legal-docs-header/);
+ for(const page of [offer,privacy]){
+  assert.match(page,/url\.searchParams\.set\('embed','1'\)/);
+  assert.match(page,/parent\.postMessage\(\{type:'artems-legal-close'\},location\.origin\)/);
+  assert.match(page,/1\. /);
+ }
+});
