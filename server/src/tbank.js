@@ -31,6 +31,24 @@ export async function initPayment(payload,baseUrl,fetcher=fetch){
  return result;
 }
 
+// Cancel ONLY an unpaid NEW payment, after a fresh and verified GetState.
+// Callers must check response identity and record the order as canceled only
+// after the bank has confirmed a CANCELED status.
+export async function cancelNewPayment({terminalKey,password,paymentId,endpoint},fetcher=fetch){
+ if(!terminalKey||!password||!paymentId||!endpoint)throw Error('Cancel configuration incomplete');
+ const payload={TerminalKey:terminalKey,PaymentId:String(paymentId)};
+ payload.Token=createToken(payload,password);
+ const response=await fetcher(endpoint.replace(/\/$/,'')+'/Cancel',{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)
+ });
+ if(!response.ok)throw Error('Cancel request failed');
+ const result=await response.json();
+ if(result.Success!==true||String(result.PaymentId)!==String(paymentId)||
+    result.Status!=='CANCELED')throw Error('Cancel result not authoritative');
+ return result;
+}
+
 /**
  * Read-only status inquiry. A request timeout or malformed response must not
  * release a held serial number; the reconciliation worker fails closed.

@@ -4,7 +4,7 @@ import {randomUUID,createHmac,scryptSync,timingSafeEqual} from 'node:crypto';
 import {catalog,validateCart} from './catalog.js';
 import {validateCourseBuyer} from './buyer-validation.js';
 import {validateCheckoutConsents} from './checkout-consents.js';
-import {buildInit,initPayment,validToken} from './tbank.js';
+import {buildInit,initPayment,validToken,getPaymentState,cancelNewPayment} from './tbank.js';
 import {reserveLessonNumbers,assignLessonNumbers,voidLessonNumbers} from './lesson-numbers.js';
 import {createReadStream,readFileSync,statSync} from 'node:fs';
 import {lessonDeliveryReady,lessonVideoPath,verifyLessonLink,makeLessonSessionCookie,verifyLessonSession,parseVideoRange} from './lesson-access.js';
@@ -183,7 +183,7 @@ app.get('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
  try{
   const r=await pool.query(`
    SELECT o.id::text AS order_id,o.status,o.amount_kopecks::text,
-    o.provider_payment_id,o.created_at,o.paid_at,c.email,
+    o.provider_payment_id,o.smoke_payment_url AS payment_url,o.created_at,o.paid_at,c.email,
     (SELECT state FROM email_outbox e WHERE e.order_id=o.id AND e.kind='order_confirmation') AS email_state
    FROM orders o
    JOIN order_items i ON i.order_id=o.id
@@ -210,7 +210,7 @@ app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
   await client.query('BEGIN');
   // Serialized one-time test, even across concurrent admin browsers.
   await client.query('SELECT pg_advisory_xact_lock(2026,1000)');
-  const already=await client.query("SELECT 1 FROM order_items WHERE sku='promo_carbon_care' LIMIT 1");
+  const already=await client.query("SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.sku='promo_carbon_care' AND o.status<>'cancelled' LIMIT 1");
   if(already.rowCount){
    await client.query('ROLLBACK');
    return reject(res,409,'Fiscal test order already exists. Review bank status before any retry');
@@ -236,8 +236,8 @@ app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
    successUrl:origin+'/admin/',failUrl:origin+'/admin/'
   });
   const payment=await initPayment(payload,config.endpoint);
-  await pool.query('UPDATE orders SET provider_payment_id=$2 WHERE id=$1',
-   [orderId,String(payment.PaymentId)]);
+  await pool.query('UPDATE orders SET provider_payment_id=$2,smoke_payment_url=$3 WHERE id=$1',
+   [orderId,String(payment.PaymentId),String(payment.PaymentURL)]);
   res.setHeader('Cache-Control','no-store');
   res.json({orderId,amountKopecks:item.amount,paymentUrl:payment.PaymentURL});
  }catch(err){
@@ -245,6 +245,61 @@ app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
   console.error('Fiscal test Init result uncertain; bank review required',orderId,err.name);
   res.status(503).json({error:'Payment initiation unconfirmed; inspect order before retry',orderId});
  }
+});
+// Explicitly cancel only a confirmed UNPAID (NEW) test attempt.
+// No public customer can invoke this; a pending attempt must never be deleted.
+app.post('/api/admin/fiscal-smoke/cancel',adminAuth,async(req,res)=>{
+ if(req.headers.origin!==origin)return reject(res,403,'Forbidden origin');
+ if(!fiscalSmokeEnabled||enabled)return reject(res,503,'Fiscal test disabled');
+ if(req.body?.confirmCancel!==true)return reject(res,400,'Explicit cancellation confirmation required');
+ if(!paymentConfigured())return reject(res,503,'Bank configuration incomplete');
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  await client.query('SELECT pg_advisory_xact_lock(2026,1000)');
+  const r=await client.query(`
+    SELECT o.id,o.status,o.provider_payment_id,o.amount_kopecks
+    FROM orders o JOIN order_items i ON i.order_id=o.id
+    WHERE i.sku='promo_carbon_care' AND o.status='pending'
+    ORDER BY o.created_at DESC LIMIT 1 FOR UPDATE OF o`);
+  if(r.rowCount!==1||!r.rows[0].provider_payment_id){
+   await client.query('ROLLBACK');return reject(res,409,'No pending bank payment to cancel');
+  }
+  const order=r.rows[0];
+  if(Number(order.amount_kopecks)!==1000){
+   await client.query('ROLLBACK');return reject(res,409,'Unexpected payment amount');
+  }
+  const state=await getPaymentState({
+   terminalKey:config.terminal,password:config.password,
+   paymentId:order.provider_payment_id,endpoint:config.endpoint
+  });
+  if(!['NEW','CANCELED'].includes(state.Status)||
+     state.TerminalKey!==config.terminal||
+     String(state.OrderId)!==String(order.id)||
+     Number(state.Amount)!==Number(order.amount_kopecks)){
+   await client.query('ROLLBACK');
+   return reject(res,409,'Bank payment not verified as unpaid. Cancellation blocked');
+  }
+  if(state.Status==='NEW'){
+   await cancelNewPayment({
+    terminalKey:config.terminal,password:config.password,
+    paymentId:order.provider_payment_id,endpoint:config.endpoint
+   });
+  }
+  // A verified CANCELED result also recovers a previous bank-success/DB-failure.
+  // Only an unpaid test order can be marked canceled; never reverse paid orders here.
+  const updated=await client.query(
+   "UPDATE orders SET status='cancelled',smoke_payment_url=NULL WHERE id=$1 AND status='pending' RETURNING id",
+   [order.id]);
+  if(updated.rowCount!==1)throw Error('Order state changed while cancelling');
+  await client.query('COMMIT');
+  res.setHeader('Cache-Control','no-store');
+  res.json({cancelled:true,orderId:String(order.id)});
+ }catch(err){
+  await client.query('ROLLBACK').catch(()=>{});
+  console.error('Fiscal smoke cancellation requires manual bank verification',err.name);
+  return reject(res,503,'Bank cancellation unconfirmed. Do not retry payment until reconciled');
+ }finally{client.release()}
 });
 app.get('/api/admin/email-status',adminAuth,async(req,res)=>{
  try{

@@ -16,15 +16,53 @@ async function loadOrders(){const d=await api('/api/admin/orders?status='+encode
 async function loadCatalog(){const d=await api('/api/admin/catalog');const body=$('catalogRows');body.replaceChildren();for(const x of d.items){const tr=document.createElement('tr');cell(tr,x.sku);cell(tr,x.name);cell(tr,money(x.priceKopecks));body.append(tr)}}
 async function loadMail(){const d=await api('/api/admin/email-status');const body=$('mailRows');body.replaceChildren();for(const x of d.items){const tr=document.createElement('tr');cell(tr,x.order_id);const st=cell(tr,'');st.append(pill(x.state));cell(tr,x.attempts);cell(tr,date(x.created_at));cell(tr,date(x.sent_at));body.append(tr)}if(!body.rows.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=5;td.textContent='Писем пока нет'}}
 async function loadSystem(){const d=await api('/api/admin/system');const entries=[['Платежи',d.paymentsEnabled?'Включены':'Выключены',d.paymentsEnabled],['Email',d.emailEnabled?'Включена':'Выключена',d.emailEnabled],['Терминал и пароль',d.bankConfigured?'Настроены':'Не настроены',d.bankConfigured],['Публичный адрес API',d.apiConfigured?'Настроен':'Не настроен',d.apiConfigured],['Параметры чека Т-Банка',d.fiscalizationConfigured?'Заполнены (кассу проверить отдельно)':'Не заполнены',d.fiscalizationConfigured]];const root=$('systemMetrics');root.replaceChildren();for(const [k,v,ok] of entries){const d=document.createElement('div');d.className='status-item';const l=document.createElement('span');l.className='muted';l.textContent=k;const b=document.createElement('strong');b.textContent=v;b.className=ok?'good':'warn';d.append(l,b);root.append(d)}await loadFiscalSmoke()}
+// PaymentURL is returned by the authenticated Artem Carbon API from T-Bank Init
+// over HTTPS. No hardcoded brand-domain list: the bank may change checkout hosts.
+function parseBankPaymentUrl(value){
+ const url=new URL(value);
+ if(url.protocol!=='https:'||url.username||url.password||url.port||!url.hostname)
+  throw Error('Платёжный адрес банка должен использовать HTTPS');
+ return url;
+}
+function showBankPaymentLink(value){
+ const link=$('fiscalSmokePayLink');
+ link.hidden=true;
+ if(!value)return null;
+ const url=parseBankPaymentUrl(value);
+ link.href=url.href;link.hidden=false;
+ return url.hostname;
+}
 async function loadFiscalSmoke(){
  const d=await api('/api/admin/fiscal-smoke');
- const button=$('fiscalSmokeStart');
+ const start=$('fiscalSmokeStart'),cancel=$('fiscalSmokeCancel');
  const info=$('fiscalSmokeStatus');
- button.disabled=!d.enabled||!d.bankConfigured||!d.emailEnabled||Boolean(d.order);
+ const existing=d.order&&d.order.status!=='cancelled';
+ start.disabled=!d.enabled||!d.bankConfigured||!d.emailEnabled||Boolean(existing);
+ cancel.hidden=!(d.enabled&&d.order?.status==='pending'&&d.order.provider_payment_id);
+ const link=$('fiscalSmokePayLink');
+ link.hidden=true;
  if(d.order){
-  info.textContent='Тестовый заказ '+d.order.order_id+' — '+(statuses[d.order.status]||d.order.status)+
-   '. Email: '+d.order.email+'; письмо: '+(statuses[d.order.email_state]||d.order.email_state||'пока нет')+
-   '. Новый платёж заблокирован; проверьте существующий.';
+  const x=d.order;
+  let message='Тестовый заказ '+x.order_id+' — '+(statuses[x.status]||x.status)+
+   '. Email: '+x.email+'; письмо: '+(statuses[x.email_state]||x.email_state||'пока нет')+'. ';
+  if(x.status==='pending'&&x.payment_url){
+   try{
+    const host=showBankPaymentLink(x.payment_url);
+    message+='Ссылка на уже созданный платёж восстановлена. Домен: '+host+
+     '. Перед оплатой убедитесь, что это страница Т-Банка и сумма 10 ₽.';
+   }catch{
+    message+='Нестандартный адрес банка. Не проводите оплату до проверки.';
+   }
+  }else if(x.status==='pending'){
+   message+='Ссылка первого платежа не была сохранена. Не создавайте второй: '+
+    'при статусе NEW первый можно безопасно отменить через кнопку ниже.';
+  }else if(x.status==='cancelled'){
+   message+='Банк подтвердил отмену прежней неоплаченной попытки. '+
+    (d.enabled?'Теперь можно создать новую оплату на 10 ₽.':'Тест выключен.');
+  }else{
+   message+='Повторная оплата заблокирована.';
+  }
+  info.textContent=message;
  }else if(!d.enabled){
   info.textContent='Изолированный тест выключен на VDS. Требуется FISCAL_SMOKE_ENABLED=true при PAYMENTS_ENABLED=false.';
  }else if(!d.bankConfigured||!d.emailEnabled){
@@ -48,14 +86,31 @@ $('fiscalSmokeForm').addEventListener('submit',async e=>{
   const result=await api('/api/admin/fiscal-smoke',{method:'POST',
    body:JSON.stringify({email:$('fiscalSmokeEmail').value,confirmRealPayment:true})});
   const url=new URL(result.paymentUrl);
-  if(url.protocol!=='https:'||!['tbank.ru','tinkoff.ru'].some(host=>url.hostname===host||url.hostname.endsWith('.'+host)))
-   throw Error('Неожиданный адрес платёжной страницы — проверьте банк');
+  if(url.protocol!=='https:'||url.username||url.password||url.port||!url.hostname)
+   throw Error('Недопустимый HTTPS-адрес платежной страницы');
   link.href=url.href;link.hidden=false;
   $('fiscalSmokeStatus').textContent='Создан заказ '+result.orderId+
-   ' на 10 ₽. Откройте ссылку ниже, оплатите реальной картой, затем проверьте email и статус заказа.';
+   ' на 10 ₽. Ссылка сохранена в админке. Домен платежа: '+url.hostname+
+   '. Убедитесь, что это форма Т-Банка и сумма 10 ₽, затем проверьте email и статус.';
  }catch(error){
   $('fiscalSmokeStatus').textContent=error.message+
    '. Если /Init завершился неопределённо, не повторяйте оплату без сверки с банком.';
+ }
+});
+$('fiscalSmokeCancel').addEventListener('click',async()=>{
+ if(!confirm('Отменить текущий неоплаченный тест в Т-Банке? '+
+  'Отмена разрешена только если банк подтвердит статус NEW. '+
+  'Никакие оплаченные операции отменяться не будут.'))return;
+ const cancel=$('fiscalSmokeCancel');
+ cancel.disabled=true;
+ $('fiscalSmokeStatus').textContent='Проверяем в Т-Банке, что платёж неоплачен (NEW), и отменяем…';
+ try{
+  await api('/api/admin/fiscal-smoke/cancel',{method:'POST',body:JSON.stringify({confirmCancel:true})});
+  await loadFiscalSmoke();
+ }catch(error){
+  $('fiscalSmokeStatus').textContent=error.message+
+   '. Если платёж не в статусе NEW, не создавайте новый заказ до сверки.';
+  cancel.disabled=false;
  }
 });
 $('refresh').addEventListener('click',()=>navigate(currentView));$('period').addEventListener('change',()=>navigate('analytics'));$('orderStatus').addEventListener('change',()=>{orderPage=1;navigate('orders')});$('prevPage').addEventListener('click',()=>{orderPage--;navigate('orders')});$('nextPage').addEventListener('click',()=>{orderPage++;navigate('orders')});
