@@ -1,4 +1,4 @@
-import {resolveLessonPhotoPath} from './mail-photo.js';
+import {resolveLessonPhotoPath,shouldAttachProjectPhoto} from './mail-photo.js';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {purchaseMessage} from './email-template.js';
@@ -42,14 +42,17 @@ async function processOne(){
   const serials=hasLessons?await pool.query(
    'SELECT number FROM lesson_number_pool WHERE order_id=$1 AND voided_at IS NULL ORDER BY number',
    [job.order_id]):{rows:[]};
-  const photoPath=hasLessons?resolveLessonPhotoPath():null;
-  const hasLessonPhoto=Boolean(photoPath);
+  const needsProjectPhoto=shouldAttachProjectPhoto(details.rows);
+  const photoPath=needsProjectPhoto?resolveLessonPhotoPath():null;
+  // Do not silently omit the expected photo; retry and expose the error instead.
+  if(needsProjectPhoto&&!photoPath)throw Error('Project email photo 5.jpg missing');
+  const hasProjectPhoto=Boolean(photoPath);
   const message=purchaseMessage({...r.rows[0],amount_kopecks:Number(r.rows[0].amount_kopecks),
    items:details.rows.map(x=>({...x,unit_price_kopecks:Number(x.unit_price_kopecks)})),
-   lessonNumbers:serials.rows.map(x=>x.number),hasLessonPhoto,
+   lessonNumbers:serials.rows.map(x=>x.number),hasProjectPhoto,
    lessonAccessUrl:hasLessons?createLessonAccessUrl(job.order_id):null});
-  if(hasLessonPhoto)message.attachments=[{
-   filename:'5.jpg',path:photoPath,cid:'artems-lesson-photo',
+  if(hasProjectPhoto)message.attachments=[{
+   filename:'5.jpg',path:photoPath,cid:'artems-project-photo',
    contentType:'image/jpeg',contentDisposition:'inline'
   }];
   // Stable Message-ID: retry-safe for clients that deduplicate, but not a
