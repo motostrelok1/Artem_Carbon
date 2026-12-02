@@ -14,5 +14,16 @@
 <div class="bar"><span id="orderCount"></span><div><button id="prevPage" class="secondary">Назад</button><button id="nextPage" class="secondary">Дальше</button></div></div></article></section>
 <section id="catalog" class="view" hidden><article><h2>Каталог (чтение из API)</h2><p>Изменять стоимость через интерфейс пока нельзя: цена определяется сервером.</p><div class="scroll"><table><thead><tr><th>Артикул</th><th>Название</th><th>Цена</th></tr></thead><tbody id="catalogRows"></tbody></table></div></article></section>
 <section id="mail" class="view" hidden><article><h2>Очередь писем</h2><p>Состояние автоматической отправки через SMTP. Пароль почты в админке не отображается.</p><div class="scroll"><table><thead><tr><th>Заказ</th><th>Статус</th><th>Попыток</th><th>Создано</th><th>Отправлено</th></tr></thead><tbody id="mailRows"></tbody></table></div></article></section>
-<section id="system" class="view" hidden><article><h2>Настройки окружения (только просмотр)</h2><div id="systemMetrics" class="metrics"></div><p>Для изменения банковских ключей, налогов, SMTP и цены используется конфигурация VDS. Секреты никогда не передаются браузеру.</p></article></section>
+<section id="system" class="view" hidden><article><h2>Настройки окружения (только просмотр)</h2><div id="systemMetrics" class="metrics"></div><p>Для изменения банковских ключей, налогов, SMTP и цены используется конфигурация VDS. Секреты никогда не передаются браузеру.</p></article>
+<article><h2>Проверка CloudKassir — 10 ₽</h2>
+<p>Только для администратора. Покупка цифровой памятки «Уход за карбоном» за реальные 10 ₽, без видеоурока и номеров участия. Это не фискальный чек — чек проверяем по email и в CloudPayments. Обычные продажи сайта остаются выключенными.</p>
+<form id="fiscalSmokeForm">
+<label for="fiscalSmokeEmail">Ваш email для памятки и кассового чека</label>
+<input id="fiscalSmokeEmail" type="email" autocomplete="email" maxlength="254" required placeholder="you@example.ru">
+<label><input id="fiscalSmokeConfirm" type="checkbox" required> Я понимаю, что будет создан настоящий платёж на 10 ₽ через боевой эквайринг</label>
+<button id="fiscalSmokeStart" type="submit" class="primary" disabled>Создать оплату 10 ₽</button>
+</form>
+<p id="fiscalSmokeStatus" role="status" aria-live="polite"></p>
+<p><a id="fiscalSmokePayLink" hidden target="_blank" rel="noopener noreferrer">Перейти к защищённой оплате Т-Банка</a></p>
+</article></section>
 </main></div><script type="module" src="./admin.js"></script></body></html>
