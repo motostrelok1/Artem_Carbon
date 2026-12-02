@@ -35,3 +35,11 @@ test('Init preserves fiscal receipt payload for T-Bank to forward to CloudKassir
  assert.equal(payload.Receipt.Items[0].Amount,payload.Amount);
  assert.ok(validToken(payload,'CI-only-secret'));
 });
+
+test('10 RUB digital promo is only available to its protected admin endpoint',()=>{
+ assert.throws(()=>validateCart([{sku:'promo_carbon_care',quantity:1}]),/admin fiscal test/);
+ assert.throws(()=>validateCart([{sku:'promo_carbon_care',quantity:2}],{allowPromo:true}),/admin fiscal test/);
+ const item=validateCart([{sku:'promo_carbon_care',quantity:1}],{allowPromo:true});
+ assert.equal(item.amount,1000);
+ assert.equal(item.unitPrice,1000);
+});
