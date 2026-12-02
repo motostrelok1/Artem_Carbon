@@ -452,3 +452,28 @@ systemctl is-active --quiet artems-carbon-reconcile.timer || {
 echo "Reservation reconciliation timer installed; guarded by PAYMENTS_ENABLED and RECONCILIATION_ENABLED."
 
 echo "Full website + admin + API deployed on this VDS over HTTPS."
+
+# User-requested ONE-TIME buyer-email layout review (02.12.2026).
+# A durable root-only marker is created BEFORE attempting SMTP, so neither the
+# second deploy invocation in Actions nor a retry can send accidental duplicates.
+# This preview selects the already-paid 10 RUB promo, is read-only for PostgreSQL,
+# never calls the bank, and can send only to the expected review recipient.
+REVIEW_UNIT_SOURCE="$REPO_DIR/config/systemd/artems-carbon-mail-preview-20261202.service"
+REVIEW_UNIT_TARGET="/etc/systemd/system/artems-carbon-mail-preview-20261202.service"
+REVIEW_MARKER="$APP_ROOT/.email-preview-20261202-attempted"
+if [[ -f "$REVIEW_UNIT_SOURCE" && -f "$SERVER_DIR/src/email-review-send.js" ]]; then
+  install -o root -g root -m 0644 "$REVIEW_UNIT_SOURCE" "$REVIEW_UNIT_TARGET"
+  systemctl daemon-reload
+  if [[ ! -e "$REVIEW_MARKER" ]]; then
+    install -o root -g root -m 0600 /dev/null "$REVIEW_MARKER"
+    echo "One-time email preview requested; running read-only preview sender..."
+    if systemctl start artems-carbon-mail-preview-20261202.service; then
+      echo "One-time email preview accepted by SMTP (check recipient inbox)."
+    else
+      echo "WARNING: email preview failed; no automatic retry. Review service logs." >&2
+    fi
+  else
+    echo "One-time email preview already attempted; skipping to prevent duplicates."
+  fi
+fi
+
