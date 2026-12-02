@@ -1,0 +1,19 @@
+/* Artems Carbon public legal documents: readable on desktop and mobile. */
+.legal-docs-page{background:linear-gradient(150deg,#14151a,#08090b 45%);color:#fff;min-height:100vh}
+.legal-docs-header{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px clamp(18px,5vw,80px);border-bottom:1px solid #39393f;background:#101114;position:sticky;top:0;z-index:10}
+.legal-docs-header .logo{font-size:clamp(20px,3vw,30px)}
+.legal-back{display:inline-block;border:1px solid #666;padding:10px 14px;color:#fff}
+.legal-back:hover{border-color:#f22532}
+.legal-docs-main{max-width:1020px;margin:clamp(30px,5vw,70px) auto 80px;padding:0 16px}
+.legal-docs-main h1{font-size:clamp(30px,5vw,52px);line-height:1.1;letter-spacing:-1.8px;margin:18px 0}
+.legal-revision{color:#b4b4bd;font-size:14px}
+.legal-switch{display:flex;flex-wrap:wrap;gap:14px;margin:25px 0}
+.legal-switch a{display:inline-block;border:1px solid #4d4d55;padding:12px 16px;color:#ddd;font-size:14px}
+.legal-switch a[aria-current=page]{border-color:#f22532;color:#fff}
+.legal-switch a:hover{border-color:#e4555e}
+.legal-paper{background:#18191e;border:1px solid #3a3a42;margin:20px 0;padding:clamp(18px,3.2vw,36px)}
+.legal-page-caption{color:#f96d75;letter-spacing:1.1px;font-size:11px;font-weight:700;margin-bottom:16px}
+.legal-pdf-text{font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;color:#e4e4e8}
+.legal-docs-footer{padding:26px clamp(16px,5vw,70px);border-top:1px solid #3a3a42;display:flex;flex-wrap:wrap;gap:16px 26px;font-size:13px;color:#d0d0d7}
+.legal-docs-footer a:hover{color:#f22532}
+@media(max-width:600px){.legal-docs-header{flex-wrap:wrap}.legal-back{font-size:12px}.legal-pdf-text{font-size:14px;line-height:1.6}.legal-paper{padding:16px}.legal-docs-main h1{font-size:32px}}

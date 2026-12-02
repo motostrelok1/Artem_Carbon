@@ -8,6 +8,8 @@ import {buildInit,initPayment,validToken,getPaymentState,cancelNewPayment} from 
 import {reserveLessonNumbers,assignLessonNumbers,voidLessonNumbers} from './lesson-numbers.js';
 import {createReadStream,readFileSync,statSync} from 'node:fs';
 import {lessonDeliveryReady,lessonVideoPath,verifyLessonLink,makeLessonSessionCookie,verifyLessonSession,parseVideoRange} from './lesson-access.js';
+import {paidBuyerCountSql,paidBuyerRowsSql,paidLessonNumbersSql,paidOrderRowsSql,normalizeBuyer} from './buyers.js';
+import {buildXlsx} from './xlsx-export.js';
 
 const app=express();
 app.disable('x-powered-by');
@@ -165,6 +167,69 @@ app.get('/api/admin/orders',adminAuth,async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.json({total:total.rows[0].total,page,pageSize:limit,items:result.rows});
  }catch(err){console.error('orders unavailable',err);reject(res,503,'Orders unavailable')}
+});
+// Restricted personal data; no public buyer list and no banking card details.
+app.get('/api/admin/buyers',adminAuth,async(req,res)=>{
+ const page=Number(req.query.page||1),search=String(req.query.search||'').trim();
+ if(!Number.isSafeInteger(page)||page<1||page>100000||search.length>80)return reject(res,400,'Invalid buyers filter');
+ const pageSize=50;
+ try{
+  const [count,rows]=await Promise.all([
+   pool.query(paidBuyerCountSql,[search]),
+   pool.query(paidBuyerRowsSql,[search,pageSize,(page-1)*pageSize])
+  ]);
+  res.setHeader('Cache-Control','private, no-store');
+  res.setHeader('Pragma','no-cache');
+  res.json({total:count.rows[0].total,page,pageSize,items:rows.rows.map(normalizeBuyer)});
+ }catch(err){console.error('buyers unavailable',err.name);reject(res,503,'Buyers unavailable')}
+});
+app.get('/api/admin/buyers/export.xlsx',adminAuth,async(req,res)=>{
+ const search=String(req.query.search||'').trim();
+ if(search.length>80)return reject(res,400,'Invalid buyers filter');
+ const dateLocal=v=>v?new Date(v).toLocaleString('ru-RU',{
+  timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',
+  hour:'2-digit',minute:'2-digit',hour12:false}):'';
+ try{
+  const count=await pool.query(paidBuyerCountSql,[search]);
+  if(count.rows[0].total>10000)return reject(res,413,'Too many buyers to export at once');
+  const buyers=(await pool.query(paidBuyerRowsSql,[search,10001,0])).rows.map(normalizeBuyer);
+  if(buyers.length>10000)throw Error('Buyer export limit');
+  // Order and serial sheets are complete for PAID purchases, regardless of the
+  // UI pagination. A search filters the buyer sheet; secondary sheets follow it.
+  const emails=new Set(buyers.map(x=>x.email));
+  const [orders,numbers]=await Promise.all([
+   pool.query(paidOrderRowsSql+' LIMIT 50001'),
+   pool.query(paidLessonNumbersSql+' LIMIT 10001')
+  ]);
+  if(orders.rows.length>50000||numbers.rows.length>10000)return reject(res,413,'Export size limit');
+  const buyerRows=buyers.map(x=>[
+   x.email,x.lastName,x.firstName,x.patronymic,x.phone,x.instagram,
+   x.orders,x.paidKopecks/100,dateLocal(x.firstPaidAt),dateLocal(x.lastPaidAt),
+   x.lessonQuantity,x.products
+  ]);
+  const orderRows=orders.rows.filter(x=>emails.has(x.email)).map(x=>[
+   x.email,x.order_id,dateLocal(x.paid_at),Number(x.amount_kopecks)/100,x.products||''
+  ]);
+  const numberRows=numbers.rows.filter(x=>emails.has(x.email)).map(x=>[
+   x.email,x.order_id,String(x.number).padStart(4,'0'),dateLocal(x.paid_at)
+  ]);
+  const file=buildXlsx([
+   {name:'Покупатели',headers:['Email','Фамилия','Имя','Отчество','Телефон','Instagram',
+    'Оплаченных заказов','Оплачено, ₽','Первая оплата (МСК)','Последняя оплата (МСК)',
+    'Видеоуроков','Товары'],rows:buyerRows,numericColumns:[6,7,10]},
+   {name:'Заказы',headers:['Email','Номер заказа','Дата оплаты (МСК)','Сумма, ₽','Товары'],
+    rows:orderRows,numericColumns:[3]},
+   {name:'Номера уроков',headers:['Email','Номер заказа','Номер видеоурока','Дата оплаты (МСК)'],
+    rows:numberRows}
+  ]);
+  res.setHeader('Cache-Control','private, no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma','no-cache');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Disposition',
+   'attachment; filename="artems-carbon-buyers-'+new Date().toISOString().slice(0,10)+'.xlsx"');
+  res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(file);
+  console.info('Authenticated Excel buyers export completed',buyers.length);
+ }catch(err){console.error('Buyers export failed',err.name);reject(res,503,'Excel export unavailable')}
 });
 app.get('/api/admin/catalog',adminAuth,(req,res)=>{
  res.setHeader('Cache-Control','no-store');
@@ -367,7 +432,7 @@ app.post('/api/orders',async(req,res)=>{
       personal_data_consent_at=NOW(),
       marketing_email_consent_at=CASE WHEN $8::boolean THEN NOW() ELSE NULL END,
       consent_policy_version=$7 WHERE id=$1`,
-    [orderId,buyer.lastName,buyer.firstName,buyer.patronymic,buyer.phone,buyer.instagram,'draft-2026-11',consents.marketingConsent]);
+    [orderId,buyer.lastName,buyer.firstName,buyer.patronymic,buyer.phone,buyer.instagram,'2026-12-02',consents.marketingConsent]);
   }
   await client.query('COMMIT');
  }catch(err){await client.query('ROLLBACK');console.error('order insert failed',err);

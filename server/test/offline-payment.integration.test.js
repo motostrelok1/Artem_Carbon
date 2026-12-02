@@ -378,6 +378,32 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await notify(signed)).status,200,'duplicate webhook idempotent');
   const paid=await db.query('SELECT status FROM orders WHERE id=$1',[smoke.orderId]);
   assert.equal(paid.rows[0].status,'paid');
+  assert.equal((await fetch(base+'/api/admin/buyers')).status,401,
+   'buyers personal data must never be public');
+  assert.equal((await fetch(base+'/api/admin/buyers/export.xlsx')).status,401,
+   'Excel export must require admin session');
+  const buyersResponse=await fetch(base+'/api/admin/buyers',{
+   headers:{Cookie:cookie}});
+  assert.equal(buyersResponse.status,200);
+  const buyers=await buyersResponse.json();
+  assert.ok(buyers.total>=1);
+  const buyerRow=buyers.items.find(x=>x.email===buyer.email);
+  assert.ok(buyerRow,'paid email appears in buyer summary');
+  assert.ok(buyerRow.orders>=1);
+  assert.equal(typeof buyerRow.paidKopecks,'number');
+  const searchBuyer=await fetch(base+'/api/admin/buyers?search=nonexistent-888',{
+   headers:{Cookie:cookie}});
+  assert.equal((await searchBuyer.json()).total,0);
+  const exportResponse=await fetch(base+'/api/admin/buyers/export.xlsx',{
+   headers:{Cookie:cookie}});
+  assert.equal(exportResponse.status,200);
+  assert.match(exportResponse.headers.get('content-type'),/spreadsheetml/);
+  assert.match(exportResponse.headers.get('cache-control'),/no-store/);
+  const workbook=Buffer.from(await exportResponse.arrayBuffer());
+  assert.equal(workbook.subarray(0,4).toString('hex'),'504b0304');
+  assert.ok(workbook.includes(Buffer.from('Покупатели','utf8')));
+  assert.ok(workbook.includes(Buffer.from(buyer.email,'utf8')));
+
   const mail=await db.query('SELECT COUNT(*)::int n FROM email_outbox WHERE order_id=$1',[smoke.orderId]);
   assert.equal(mail.rows[0].n,1);
   const numbers=await db.query('SELECT COUNT(*)::int n FROM lesson_number_pool WHERE order_id=$1 OR reserved_order_id=$1',[smoke.orderId]);
