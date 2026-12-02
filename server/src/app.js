@@ -17,9 +17,26 @@ const origin=process.env.PUBLIC_SITE_URL||'https://artemcarbon.ru';
 const basePath=process.env.PUBLIC_BASE_PATH||'/';
 const serverOrigin=process.env.API_PUBLIC_URL||'';
 const enabled=process.env.PAYMENTS_ENABLED==='true';
+const fiscalSmokeEnabled=process.env.FISCAL_SMOKE_ENABLED==='true';
 const config={terminal:process.env.TBANK_TERMINAL_KEY,password:process.env.TBANK_PASSWORD,endpoint:process.env.TBANK_API_URL||'https://securepay.tinkoff.ru/v2'};
 const prices=Object.fromEntries(Object.entries(catalog).map(([sku,item])=>[sku,item.price]));
 function reject(res,status,message){return res.status(status).json({error:message})}
+function validEmail(value){
+ return typeof value==='string' && value.length<=254 &&
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+function makeReceipt(email,item){
+ return {Email:email,Taxation:process.env.TBANK_TAXATION,Items:[{
+  Name:catalog[item.sku].name,Quantity:item.quantity,Price:item.unitPrice,Amount:item.amount,
+  Tax:process.env.TBANK_ITEM_TAX,PaymentMethod:'full_payment',
+  PaymentObject:item.sku==='video_lesson'?'service':
+   item.sku==='promo_carbon_care'?'intellectual_activity':'commodity'
+ }]};
+}
+function paymentConfigured(){
+ return Boolean(config.terminal&&config.password&&serverOrigin&&
+  process.env.TBANK_TAXATION&&process.env.TBANK_ITEM_TAX);
+}
 function formatPeriod(period){
  if(period==='day')return '1 day';
  if(period==='week')return '7 days';
@@ -159,7 +176,7 @@ app.get('/api/admin/system',adminAuth,(req,res)=>{
   bankConfigured:Boolean(config.terminal&&config.password),apiConfigured:Boolean(serverOrigin),
   fiscalizationConfigured:Boolean(process.env.TBANK_TAXATION&&process.env.TBANK_ITEM_TAX),
   lessonDeliveryReady:lessonDeliveryReady(),
-  editableSettings:false});
+  editableSettings:false,fiscalSmokeEnabled:fiscalSmokeEnabled&&!enabled});
 });
 app.get('/api/admin/email-status',adminAuth,async(req,res)=>{
  try{
@@ -202,7 +219,7 @@ app.get('/api/admin/analytics',adminAuth,async(req,res)=>{
 app.post('/api/orders',async(req,res)=>{
  if(!enabled)return reject(res,503,'Payments not enabled');
  if(req.headers.origin!==origin)return reject(res,403,'Forbidden origin');
- if(!config.terminal||!config.password||!serverOrigin||!process.env.TBANK_TAXATION||!process.env.TBANK_ITEM_TAX)return reject(res,503,'Payment configuration incomplete');
+ if(!paymentConfigured())return reject(res,503,'Payment configuration incomplete');
  let buyer=null;let consents=null;
  if(Array.isArray(req.body?.items)&&req.body.items[0]?.sku==='video_lesson'){
   try{
@@ -211,7 +228,7 @@ app.post('/api/orders',async(req,res)=>{
   }catch(err){return reject(res,400,err.message)}
  }
  const email=buyer?.email||String(req.body?.email||'').trim().toLowerCase();
- if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return reject(res,400,'Valid email required');
+ if(!validEmail(email))return reject(res,400,'Valid email required');
  let item;try{item=validateCart(req.body.items)}catch{return reject(res,400,'Invalid product or quantity')}
  const orderId=randomUUID();const client=await pool.connect();
  try{
@@ -236,11 +253,7 @@ app.post('/api/orders',async(req,res)=>{
    : reject(res,503,'Order unavailable')}
  finally{client.release()}
  const name=catalog[item.sku].name;
- const receipt={Email:email,Taxation:process.env.TBANK_TAXATION,Items:[{
-  Name:name,Quantity:item.quantity,Price:item.unitPrice,Amount:item.amount,
-  Tax:process.env.TBANK_ITEM_TAX,PaymentMethod:'full_payment',
-  PaymentObject:item.sku==='video_lesson'?'service':'commodity'
- }]};
+ const receipt=makeReceipt(email,item);
  try{
   const payload=buildInit({terminalKey:config.terminal,password:config.password,orderId,
    amount:item.amount,description:name,receipt,email,
@@ -258,7 +271,7 @@ app.post('/api/orders',async(req,res)=>{
  }
 });
 app.post('/api/payments/tbank/notification',async(req,res)=>{
- if(!enabled)return reject(res,503,'Payments not enabled');
+ if(!enabled&&!fiscalSmokeEnabled)return reject(res,503,'Payments not enabled');
  const event=req.body||{};
  if(!config.password||event.TerminalKey!==config.terminal||!validToken(event,config.password))return reject(res,403,'Invalid notification');
  const orderId=String(event.OrderId||''),paymentId=String(event.PaymentId||'');
@@ -269,6 +282,13 @@ app.post('/api/payments/tbank/notification',async(req,res)=>{
   const r=await client.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[orderId]);
   if(!r.rowCount||String(r.rows[0].provider_payment_id)!==paymentId||Number(r.rows[0].amount_kopecks)!==Number(event.Amount)){
    await client.query('ROLLBACK');return reject(res,409,'Payment/order mismatch');
+  }
+  if(!enabled){
+   // With public sales OFF, only this ONE admin-created promo may process webhooks.
+   const sku=await client.query('SELECT sku,quantity FROM order_items WHERE order_id=$1',[orderId]);
+   if(sku.rowCount!==1||sku.rows[0].sku!=='promo_carbon_care'||sku.rows[0].quantity!==1){
+    await client.query('ROLLBACK');return reject(res,503,'Public payments remain disabled');
+   }
   }
   if(event.Success===true&&event.Status==='CONFIRMED'&&r.rows[0].status==='cancelled'){
    // A payment confirmation for an order that reconciliation already closed
