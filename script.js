@@ -435,6 +435,11 @@ document.getElementById('checkoutPaymentButton').addEventListener('click',async(
  });
 
  close.addEventListener('click',()=>modal.close());
+ // Escape works even while keyboard focus is inside the iframe.
+ window.addEventListener('message',event=>{
+  if(event.origin===location.origin&&event.source===frame.contentWindow&&
+     event.data?.type==='artems-legal-close'&&modal.open)modal.close();
+ });
  modal.addEventListener('click',event=>{
   if(event.target===modal)modal.close();
  });
