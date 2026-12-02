@@ -84,7 +84,8 @@ chown artems-carbon:artems-carbon "$ENV_FILE"
 # Run as postgres because prior schema was installed by the DB administrator.
 # The migration changes a CHECK constraint only; no orders or numbers are altered.
 if [[ -f "$SERVER_DIR/sql/008_fiscal_promo.sql" ]]; then
-  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon -f "$SERVER_DIR/sql/008_fiscal_promo.sql"
+  # Root opens the SQL file first: postgres cannot traverse the private server/ directory.
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon < "$SERVER_DIR/sql/008_fiscal_promo.sql"
   echo "One-time fiscal promo SKU schema verified."
 fi
 
