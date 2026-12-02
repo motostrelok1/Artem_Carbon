@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import pg from 'pg';
+import {scryptSync} from 'node:crypto';
 import {createToken,validToken} from '../src/tbank.js';
 import {purchaseMessage} from '../src/email-template.js';
 import {reconcileReservations} from '../src/reservation-reconciler.js';
@@ -40,12 +41,13 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   for(const file of [
    '001_sales.sql','002_email_outbox.sql','003_course_buyer.sql',
    '004_lesson_numbers.sql','005_checkout_consents.sql',
-   '006_pre_payment_reservations.sql','007_reservation_reconciliation.sql'
+   '006_pre_payment_reservations.sql','007_reservation_reconciliation.sql',
+   '008_fiscal_promo.sql'
   ]){
    await db.query(await readFile(new URL('../sql/'+file,import.meta.url),'utf8'));
   }
   // Reapplying the additive migration must be safe on a populated schema.
-  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql']){
+  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql']){
    await db.query(await readFile(new URL('../sql/'+migration,import.meta.url),'utf8'));
   }
   const migrationShape=await db.query(`SELECT
