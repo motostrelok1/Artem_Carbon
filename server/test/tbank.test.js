@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createToken,validToken,buildInit} from '../src/tbank.js';
+import {createToken,validToken,buildInit,cancelNewPayment} from '../src/tbank.js';
 import {validateCart} from '../src/catalog.js';
 test('token excludes nested data, matches verification and rejects edits',()=>{
  const data={TerminalKey:'123',Amount:200000,OrderId:'abc',Success:true,DATA:{Email:'a@b.c'}};
@@ -42,4 +42,22 @@ test('10 RUB digital promo is only available to its protected admin endpoint',()
  const item=validateCart([{sku:'promo_carbon_care',quantity:1}],{allowPromo:true});
  assert.equal(item.amount,1000);
  assert.equal(item.unitPrice,1000);
+});
+
+test('Cancel is a signed bank request and accepts only confirmed CANCELED',async()=>{
+ const calls=[];
+ const fakeBank=async(url,opts)=>{
+  calls.push({url,body:JSON.parse(opts.body)});
+  return {ok:true,json:async()=>({Success:true,PaymentId:'12345',Status:'CANCELED'})};
+ };
+ const a={terminalKey:'smoke-terminal',password:'CI-only-secret',
+  paymentId:'12345',endpoint:'https://securepay.tinkoff.ru/v2'};
+ const result=await cancelNewPayment(a,fakeBank);
+ assert.equal(result.Status,'CANCELED');
+ assert.equal(calls[0].url,'https://securepay.tinkoff.ru/v2/Cancel');
+ assert.ok(validToken(calls[0].body,'CI-only-secret'));
+ assert.deepEqual(Object.keys(calls[0].body).sort(),['PaymentId','TerminalKey','Token']);
+ await assert.rejects(()=>cancelNewPayment(a,async()=>({
+  ok:true,json:async()=>({Success:true,PaymentId:'12345',Status:'CONFIRMED'})
+ })),/not authoritative/);
 });
