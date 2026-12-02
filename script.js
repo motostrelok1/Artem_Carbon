@@ -16,10 +16,12 @@ async function createPayment(sku,quantity,email,buyer=null){
  window.location.assign(url.href);
 }
 const consentPersonal=document.getElementById('coursePersonalConsent');
+const consentOffer=document.getElementById('courseOfferConsent');
 const consentMarketing=document.getElementById('courseMarketingConsent');
-const checkoutPayButton=document.getElementById('demoButton');
-function syncCheckoutConsents(){checkoutPayButton.disabled=!consentPersonal.checked}
+const checkoutPayButton=document.getElementById('checkoutPaymentButton');
+function syncCheckoutConsents(){checkoutPayButton.disabled=!(consentPersonal.checked&&consentOffer.checked)}
 consentPersonal.addEventListener('change',syncCheckoutConsents);
+consentOffer.addEventListener('change',syncCheckoutConsents);
 syncCheckoutConsents();
 const dlg=document.getElementById('checkout');let qty=1;let customQty=1;let selectedFormat='custom';let checkoutOpener=null;const fmt=n=>new Intl.NumberFormat('ru-RU').format(n)+' ₽';
 function render(){
@@ -54,10 +56,10 @@ document.querySelectorAll('.lesson-format-select').forEach(button=>button.addEve
  chooseFormat(button.dataset.format);
  document.querySelector('.course-buyer-fields').scrollIntoView({behavior:'smooth',block:'start'});
 }));
-document.getElementById('demoButton').addEventListener('click',async()=>{
- if(!consentPersonal.checked){syncCheckoutConsents();return;}
+document.getElementById('checkoutPaymentButton').addEventListener('click',async()=>{
+ if(!(consentPersonal.checked&&consentOffer.checked)){syncCheckoutConsents();return;}
 
- const message=document.getElementById('demoMessage');
+ const message=document.getElementById('checkoutPaymentMessage');
  const form=document.getElementById('checkoutForm');
  const values=Object.fromEntries(['lastName','firstName','patronymic','phone','email','instagram'].map(key=>[key,form.elements.namedItem(key)?.value.trim()||'']));
  const namePattern=/^[\p{L}\p{M}'’ -]{2,80}$/u;
@@ -78,7 +80,7 @@ document.getElementById('demoButton').addEventListener('click',async()=>{
  }
  for(const key of ['lastName','firstName','patronymic','phone','instagram'])
   form.elements.namedItem(key).setCustomValidity('');
- if(!ARTEMS_API){message.textContent='Демонстрация: данные заполнены, оплата появится после подключения сервера и банка.';return;}
+ if(!ARTEMS_API){message.textContent='Онлайн-оплата временно недоступна. Заказ не создан.';return;}
  try{
   message.textContent='Создаём заказ…';
   await createPayment('video_lesson',qty,values.email,{...values,personalConsent:consentPersonal.checked,marketingConsent:consentMarketing.checked});
@@ -317,6 +319,10 @@ document.getElementById('demoButton').addEventListener('click',async()=>{
  dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
  $('productCheckoutContinue').addEventListener('click',async()=>{
  const message=$('productCheckoutMessage');const input=$('productBuyerEmail');
+ if(!$('productOfferConsent').checked||!$('productPrivacyConsent').checked){
+  message.textContent='Подтвердите ознакомление с офертой и согласие на обработку данных.';
+  return;
+ }
  if(!ARTEMS_API){message.textContent='Оплата пока не подключена. Заказ не создан.';return;}
  if(!input.value.trim()||!input.reportValidity()){input.focus();message.textContent='Укажите email';return;}
  const skus={helmet:'carbon_helmet',spoon:'carbon_spoon',knife:'carbon_knife'};
