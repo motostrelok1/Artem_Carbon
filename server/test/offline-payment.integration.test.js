@@ -271,6 +271,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.ok(!doubleRelease.some(x=>x.orderId===secondOrder),
    'a cancelled order never enters reconciliation again');
 
+  {
   // Restart with ordinary sales OFF and admin-only 10 RUB fiscal test ON.
   await new Promise(resolve=>{app.once('exit',resolve);app.kill('SIGTERM')});
   app=spawn(process.execPath,['src/app.js'],{
@@ -347,6 +348,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await notify({...refund,Token:createToken(refund,'CI-only-secret')})).status,200);
   const refunded=await db.query('SELECT status FROM orders WHERE id=$1',[smoke.orderId]);
   assert.equal(refunded.rows[0].status,'refunded');
+  }
 
 
 
