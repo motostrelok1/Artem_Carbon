@@ -432,7 +432,7 @@ app.post('/api/orders',async(req,res)=>{
       personal_data_consent_at=NOW(),
       marketing_email_consent_at=CASE WHEN $8::boolean THEN NOW() ELSE NULL END,
       consent_policy_version=$7 WHERE id=$1`,
-    [orderId,buyer.lastName,buyer.firstName,buyer.patronymic,buyer.phone,buyer.instagram,'draft-2026-11',consents.marketingConsent]);
+    [orderId,buyer.lastName,buyer.firstName,buyer.patronymic,buyer.phone,buyer.instagram,'2026-12-02',consents.marketingConsent]);
   }
   await client.query('COMMIT');
  }catch(err){await client.query('ROLLBACK');console.error('order insert failed',err);
