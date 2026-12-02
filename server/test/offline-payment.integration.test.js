@@ -17,18 +17,32 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
  const db=new pg.Pool({connectionString:dbUrl,max:3});
  const bankRequests=[];
  let counter=0;let rejectNextInit=false;
+ const bankStates=new Map();
  const mockBank=createServer(async(req,res)=>{
   try{
-   if(req.method!=='POST'||req.url!=='/v2/Init'){res.writeHead(404).end();return}
+   if(req.method!=='POST'||!['/v2/Init','/v2/GetState','/v2/Cancel'].includes(req.url)){res.writeHead(404).end();return}
    const parts=[];
    for await(const chunk of req)parts.push(chunk);
    const payload=JSON.parse(Buffer.concat(parts).toString('utf8'));
-   bankRequests.push(payload);
    if(!validToken(payload,'CI-only-secret')){res.writeHead(400).end();return}
-   if(rejectNextInit){rejectNextInit=false;res.writeHead(503).end('mock Init unavailable');return}
    res.setHeader('Content-Type','application/json');
+   if(req.url!=='/v2/Init'){
+    const previous=bankStates.get(String(payload.PaymentId));
+    if(!previous){res.writeHead(404).end();return}
+    if(req.url==='/v2/Cancel'){
+     if(previous.Status!=='NEW'){res.end(JSON.stringify({Success:false,Status:previous.Status}));return}
+     previous.Status='CANCELED';
+    }
+    res.end(JSON.stringify({Success:true,...previous}));
+    return;
+   }
+   bankRequests.push(payload);
+   if(rejectNextInit){rejectNextInit=false;res.writeHead(503).end('mock Init unavailable');return}
+   const paymentId='offline-'+(++counter);
+   bankStates.set(paymentId,{PaymentId:paymentId,OrderId:payload.OrderId,
+    TerminalKey:payload.TerminalKey,Amount:payload.Amount,Status:'NEW'});
    res.end(JSON.stringify({
-    Success:true,PaymentId:'offline-'+(++counter),
+    Success:true,PaymentId:paymentId,
     PaymentURL:'https://bank.invalid/offline-payment/'+counter
    }));
   }catch(e){res.writeHead(500).end('mock bank error')}
@@ -42,12 +56,12 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    '001_sales.sql','002_email_outbox.sql','003_course_buyer.sql',
    '004_lesson_numbers.sql','005_checkout_consents.sql',
    '006_pre_payment_reservations.sql','007_reservation_reconciliation.sql',
-   '008_fiscal_promo.sql'
+   '008_fiscal_promo.sql','009_smoke_payment_url.sql'
   ]){
    await db.query(await readFile(new URL('../sql/'+file,import.meta.url),'utf8'));
   }
   // Reapplying the additive migration must be safe on a populated schema.
-  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql']){
+  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql','009_smoke_payment_url.sql']){
    await db.query(await readFile(new URL('../sql/'+migration,import.meta.url),'utf8'));
   }
   const migrationShape=await db.query(`SELECT
@@ -313,7 +327,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await smokeRequest(cookie,'https://evil.example')).status,403);
   const start=await smokeRequest(cookie);
   assert.equal(start.status,200);
-  const smoke=await start.json();
+  let smoke=await start.json();
   assert.equal(smoke.amountKopecks,1000);
   assert.ok(smoke.paymentUrl.startsWith('https://bank.invalid/'));
   const bankSmoke=bankRequests.at(-1);
@@ -325,6 +339,34 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal(bankSmoke.Receipt.Items[0].Tax,'none');
   assert.equal(bankSmoke.Receipt.Items[0].PaymentObject,'intellectual_activity');
   assert.equal((await smokeRequest(cookie)).status,409,'only one test order');
+  const oldOrderId=smoke.orderId;
+  const pendingStatus=await fetch(base+'/api/admin/fiscal-smoke',{headers:{Cookie:cookie}});
+  assert.equal(pendingStatus.status,200);
+  assert.equal((await pendingStatus.json()).order.payment_url,smoke.paymentUrl,
+   'admin may safely reopen a saved bank PaymentURL without another Init');
+  const cancelApi=(cookie,origin='https://motostrelok1.github.io')=>fetch(
+   base+'/api/admin/fiscal-smoke/cancel',{
+    method:'POST',headers:{'Content-Type':'application/json','Origin':origin,...(cookie?{Cookie:cookie}:{})},
+    body:JSON.stringify({confirmCancel:true})
+   });
+  assert.equal((await cancelApi(null)).status,401,'anonymous cannot cancel');
+  assert.equal((await cancelApi(cookie,'https://evil.example')).status,403,'cancellation blocks CSRF');
+  // A forged bank amount must make cancellation fail closed.
+  const oldBankId='offline-'+counter;
+  bankStates.get(oldBankId).Amount=123;
+  assert.equal((await cancelApi(cookie)).status,409,'bank identity mismatch cannot cancel');
+  bankStates.get(oldBankId).Amount=1000;
+  assert.equal((await cancelApi(cookie)).status,200,'unpaid NEW bank payment canceled');
+  const oldState=await db.query('SELECT status FROM orders WHERE id=$1',[oldOrderId]);
+  assert.equal(oldState.rows[0].status,'cancelled');
+  assert.equal(bankStates.get(oldBankId).Status,'CANCELED');
+  const second=await smokeRequest(cookie);
+  assert.equal(second.status,200,'one replacement allowed only after confirmed bank cancellation');
+  smoke=await second.json();
+  assert.notEqual(smoke.orderId,oldOrderId);
+  assert.equal(smoke.amountKopecks,1000);
+  assert.equal((await smokeRequest(cookie)).status,409,'replacement is the only active test');
+
   const other={TerminalKey:'offline-terminal',PaymentId:'offline-2',OrderId:created[0].orderId,
    Amount:200000,Success:true,Status:'CONFIRMED'};
   assert.equal((await notify({...other,Token:createToken(other,'CI-only-secret')})).status,503,
