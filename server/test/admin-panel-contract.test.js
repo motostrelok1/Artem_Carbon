@@ -77,3 +77,17 @@ test('fiscal smoke is admin-only and checkout never exposes the promo SKU',async
  assert.match(api,/if\(req\.headers\.origin!==origin\)/);
  assert.doesNotMatch(js,/\.innerHTML\s*=/);
 });
+
+test('recovery controls use admin-authenticated routes and preserve bank URL',async()=>{
+ const html=await read('../../admin/index.html');
+ const js=await read('../../admin/admin.js');
+ const api=await read('../src/app.js');
+ assert.match(html,/id="fiscalSmokeCancel"/);
+ assert.match(js,/parseBankPaymentUrl/);
+ assert.match(js,/payment_url/);
+ assert.match(js,/confirmCancel:true/);
+ assert.match(api,/smoke_payment_url/);
+ assert.match(api,/app\.post\('\/api\/admin\/fiscal-smoke\/cancel',adminAuth/);
+ assert.match(api,/state\.Status==='NEW'/);
+ assert.match(api,/state\.TerminalKey!==config\.terminal/);
+});
