@@ -63,3 +63,15 @@ export function normalizeBuyer(row){
   products:row.purchased_products||'',orderIds:row.order_ids||''
  };
 }
+
+
+export const paidOrderRowsSql=String.raw`
+ SELECT o.id::text AS order_id,c.email,o.paid_at,o.amount_kopecks::text,
+  STRING_AGG(i.sku||' × '||i.quantity::text,'; ' ORDER BY i.sku) AS products
+ FROM orders o
+ JOIN customers c ON c.id=o.customer_id
+ JOIN order_items i ON i.order_id=o.id
+ WHERE o.status='paid'
+ GROUP BY o.id,c.email,o.paid_at,o.amount_kopecks
+ ORDER BY o.paid_at DESC,o.id DESC
+`;
