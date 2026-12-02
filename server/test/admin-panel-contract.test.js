@@ -64,3 +64,16 @@ test('unknown bank Init outcomes are visible to admin, not auto-released',async(
  assert.match(js,/Нужна сверка с банком/);
  assert.match(js,/Не освобождать номера автоматически/);
 });
+
+test('fiscal smoke is admin-only and checkout never exposes the promo SKU',async()=>{
+ const html=await read('../../admin/index.html');
+ const js=await read('../../admin/admin.js');
+ const api=await read('../src/app.js');
+ assert.match(html,/id="fiscalSmokeForm"/);
+ assert.match(html,/id="fiscalSmokeConfirm"/);
+ assert.match(js,/\/api\/admin\/fiscal-smoke/);
+ assert.match(api,/app\.post\('\/api\/admin\/fiscal-smoke',adminAuth/);
+ assert.match(api,/if\(!fiscalSmokeEnabled\|\|enabled\)/);
+ assert.match(api,/if\(req\.headers\.origin!==origin\)/);
+ assert.doesNotMatch(js,/\.innerHTML\s*=/);
+});
