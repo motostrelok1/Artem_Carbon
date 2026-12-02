@@ -178,6 +178,74 @@ app.get('/api/admin/system',adminAuth,(req,res)=>{
   lessonDeliveryReady:lessonDeliveryReady(),
   editableSettings:false,fiscalSmokeEnabled:fiscalSmokeEnabled&&!enabled});
 });
+// Internal 10 RUB digital promo test. Never visible in public checkout.
+app.get('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
+ try{
+  const r=await pool.query(`
+   SELECT o.id::text AS order_id,o.status,o.amount_kopecks::text,
+    o.provider_payment_id,o.created_at,o.paid_at,c.email,
+    (SELECT state FROM email_outbox e WHERE e.order_id=o.id AND e.kind='order_confirmation') AS email_state
+   FROM orders o
+   JOIN order_items i ON i.order_id=o.id
+   JOIN customers c ON c.id=o.customer_id
+   WHERE i.sku='promo_carbon_care'
+   ORDER BY o.created_at DESC LIMIT 1`);
+  res.setHeader('Cache-Control','no-store');
+  res.json({enabled:fiscalSmokeEnabled&&!enabled,bankConfigured:paymentConfigured(),
+   emailEnabled:process.env.EMAIL_ENABLED==='true',order:r.rows[0]||null});
+ }catch(err){console.error('Fiscal smoke status failed',err.name);reject(res,503,'Test status unavailable')}
+});
+app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
+ if(req.headers.origin!==origin)return reject(res,403,'Forbidden origin');
+ if(!fiscalSmokeEnabled||enabled)return reject(res,503,'Fiscal test disabled; public payments must remain off');
+ if(process.env.EMAIL_ENABLED!=='true')return reject(res,503,'Email delivery must be enabled');
+ if(!paymentConfigured())return reject(res,503,'Payment configuration incomplete');
+ if(req.body?.confirmRealPayment!==true)return reject(res,400,'Confirm the real 10 RUB test');
+ const email=typeof req.body.email==='string'?req.body.email.trim().toLowerCase():'';
+ if(!validEmail(email))return reject(res,400,'Valid email required');
+ const item=validateCart([{sku:'promo_carbon_care',quantity:1}],{allowPromo:true});
+ const orderId=randomUUID();
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  // Serialized one-time test, even across concurrent admin browsers.
+  await client.query('SELECT pg_advisory_xact_lock(2026,1000)');
+  const already=await client.query("SELECT 1 FROM order_items WHERE sku='promo_carbon_care' LIMIT 1");
+  if(already.rowCount){
+   await client.query('ROLLBACK');
+   return reject(res,409,'Fiscal test order already exists. Review bank status before any retry');
+  }
+  const customer=await client.query(
+   'INSERT INTO customers(email) VALUES($1) ON CONFLICT(email) DO UPDATE SET email=EXCLUDED.email RETURNING id',
+   [email]);
+  await client.query('INSERT INTO orders(id,customer_id,amount_kopecks) VALUES($1,$2,$3)',
+   [orderId,customer.rows[0].id,item.amount]);
+  await client.query('INSERT INTO order_items(order_id,sku,quantity,unit_price_kopecks) VALUES($1,$2,$3,$4)',
+   [orderId,item.sku,item.quantity,item.unitPrice]);
+  await client.query('COMMIT');
+ }catch(err){
+  await client.query('ROLLBACK');
+  console.error('Fiscal test order insert failed',err.name);
+  return reject(res,503,'Fiscal test unavailable');
+ }finally{client.release()}
+ try{
+  const payload=buildInit({
+   terminalKey:config.terminal,password:config.password,orderId,amount:item.amount,
+   description:catalog[item.sku].name,receipt:makeReceipt(email,item),email,
+   notificationUrl:serverOrigin+'/api/payments/tbank/notification',
+   successUrl:origin+'/admin/',failUrl:origin+'/admin/'
+  });
+  const payment=await initPayment(payload,config.endpoint);
+  await pool.query('UPDATE orders SET provider_payment_id=$2 WHERE id=$1',
+   [orderId,String(payment.PaymentId)]);
+  res.setHeader('Cache-Control','no-store');
+  res.json({orderId,amountKopecks:item.amount,paymentUrl:payment.PaymentURL});
+ }catch(err){
+  // Do NOT recreate a possibly successful bank Init. Manually reconcile it.
+  console.error('Fiscal test Init result uncertain; bank review required',orderId,err.name);
+  res.status(503).json({error:'Payment initiation unconfirmed; inspect order before retry',orderId});
+ }
+});
 app.get('/api/admin/email-status',adminAuth,async(req,res)=>{
  try{
   const r=await pool.query(`SELECT e.id,o.id::text AS order_id,e.state,e.attempts,
