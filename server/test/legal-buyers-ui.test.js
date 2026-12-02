@@ -48,6 +48,9 @@ test('buyers export and list require an authenticated admin session',async()=>{
  assert.match(app,/app\.get\('\/api\/admin\/buyers\/export\.xlsx',adminAuth/);
  assert.match(app,/Cache-Control','private, no-store/);
  assert.match(html,/id="buyersRows"/);
+ assert.match(html,/id="analyticsBuyersTab"/);
+ assert.match(html,/id="analyticsBuyers"/);
+ assert.match(js,/selectAnalyticsTab\('buyers'\)/);
  assert.match(html,/id="buyersExport"/);
  assert.match(js,/async function loadBuyers/);
  assert.match(js,/buyersSearch/);
