@@ -273,16 +273,21 @@ app.post('/api/admin/fiscal-smoke/cancel',adminAuth,async(req,res)=>{
    terminalKey:config.terminal,password:config.password,
    paymentId:order.provider_payment_id,endpoint:config.endpoint
   });
-  if(state.Status!=='NEW'||state.TerminalKey!==config.terminal||
+  if(!['NEW','CANCELED'].includes(state.Status)||
+     state.TerminalKey!==config.terminal||
      String(state.OrderId)!==String(order.id)||
      Number(state.Amount)!==Number(order.amount_kopecks)){
    await client.query('ROLLBACK');
-   return reject(res,409,'Bank payment not verified as NEW. Cancellation blocked');
+   return reject(res,409,'Bank payment not verified as unpaid. Cancellation blocked');
   }
-  await cancelNewPayment({
-   terminalKey:config.terminal,password:config.password,
-   paymentId:order.provider_payment_id,endpoint:config.endpoint
-  });
+  if(state.Status==='NEW'){
+   await cancelNewPayment({
+    terminalKey:config.terminal,password:config.password,
+    paymentId:order.provider_payment_id,endpoint:config.endpoint
+   });
+  }
+  // A verified CANCELED result also recovers a previous bank-success/DB-failure.
+  // Only an unpaid test order can be marked canceled; never reverse paid orders here.
   const updated=await client.query(
    "UPDATE orders SET status='cancelled',smoke_payment_url=NULL WHERE id=$1 AND status='pending' RETURNING id",
    [order.id]);
