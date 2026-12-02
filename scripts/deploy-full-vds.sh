@@ -89,6 +89,12 @@ if [[ -f "$SERVER_DIR/sql/008_fiscal_promo.sql" ]]; then
   echo "One-time fiscal promo SKU schema verified."
 fi
 
+# Save bank checkout links for new test orders; existing bank links cannot be reconstructed.
+if [[ -f "$SERVER_DIR/sql/009_smoke_payment_url.sql" ]]; then
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon < "$SERVER_DIR/sql/009_smoke_payment_url.sql"
+  echo "Fiscal smoke payment link schema verified."
+fi
+
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm install --omit=dev"
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm test"
 
