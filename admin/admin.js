@@ -10,6 +10,15 @@ function showLogin(){ $('application').hidden=true;$('login').hidden=false}
 function showApp(){ $('login').hidden=true;$('application').hidden=false}
 async function loadOverview(){const d=await api('/api/admin/overview');const root=$('overviewMetrics');root.replaceChildren(metric('Оплаченные заказы',num(d.paid_orders)),metric('Покупатели',num(d.customers)),metric('Выручка',money(d.revenue_kopecks)),metric('Ожидают оплаты',num(d.pending_orders)),metric('Нужна сверка с банком',num(d.payment_id_unconfirmed),'Нет PaymentId более 2 минут'),metric('Возвращено заказов',num(d.refunded_orders)),metric('Продано видеоуроков',num(d.sold_lessons),'из 9 500'),metric('Писем в очереди / ошибке',num(d.email_pending)));$('overviewProgress').textContent='Продано '+num(d.sold_lessons)+' из 9 500 видеоуроков'}
 async function loadAnalytics(){const d=await api('/api/admin/analytics?period='+encodeURIComponent($('period').value));const root=$('analyticsMetrics');root.replaceChildren(metric('Оплатившие покупатели',num(d.uniquePaidCustomers)),metric('Оплаченные заказы',num(d.paidOrders)),metric('Проданные видеоуроки',num(d.soldLessons)),metric('Выручка',money(d.netRevenueKopecks)));const chart=$('chart');chart.replaceChildren();const points=d.dailyRevenue||[];const max=Math.max(1,...points.map(x=>Number(x.amountKopecks)||0));if(!points.length)chart.textContent='За выбранный период продаж нет';for(const p of points){const bar=document.createElement('div');bar.className='chart-column';bar.style.height=Math.max(3,(Number(p.amountKopecks)||0)/max*125)+'px';bar.title=p.date+' · '+money(p.amountKopecks);const t=document.createElement('span');t.textContent=p.date.slice(5);bar.append(t);chart.append(bar)}const body=$('analyticsRows');body.replaceChildren();for(const x of d.orders||[]){const tr=document.createElement('tr');cell(tr,x.orderId);cell(tr,x.paidAt);cell(tr,x.product);cell(tr,num(x.quantity));cell(tr,money(x.amountKopecks));body.append(tr)}if(!body.rows.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=5;td.textContent='Нет оплаченных заказов'}await loadBuyers()}
+function selectAnalyticsTab(name){
+ const buyers=name==='buyers';
+ $('analyticsSales').hidden=buyers;
+ $('analyticsBuyers').hidden=!buyers;
+ $('analyticsSalesTab').classList.toggle('selected',!buyers);
+ $('analyticsBuyersTab').classList.toggle('selected',buyers);
+ $('analyticsSalesTab').setAttribute('aria-selected',String(!buyers));
+ $('analyticsBuyersTab').setAttribute('aria-selected',String(buyers));
+}
 async function loadBuyers(){
  const query='?page='+buyersPage+'&search='+encodeURIComponent(buyersSearch);
  const result=await api('/api/admin/buyers'+query);
@@ -133,6 +142,8 @@ $('fiscalSmokeCancel').addEventListener('click',async()=>{
   cancel.disabled=false;
  }
 });
+$('analyticsSalesTab').addEventListener('click',()=>selectAnalyticsTab('sales'));
+$('analyticsBuyersTab').addEventListener('click',()=>selectAnalyticsTab('buyers'));
 $('buyersFind').addEventListener('click',()=>{
  buyersSearch=$('buyersSearch').value.trim();buyersPage=1;loadBuyers().catch(e=>setStatus(e.message,true));
 });
