@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {authorizedReviewRecipient,makeReviewEmail} from '../src/email-review-send.js';
 
 const order={
@@ -43,7 +43,15 @@ test('one-time sender does not mutate orders, email_outbox, or initiate bank req
  const source=readFileSync(new URL('../src/email-review-send.js',import.meta.url),'utf8');
  assert.doesNotMatch(source,/\b(INSERT|UPDATE|DELETE|TRUNCATE)\b\s+(?:INTO\s+)?(?:orders|email_outbox|order_items)/i);
  assert.doesNotMatch(source,/initPayment|cancelNewPayment|reserveLessonNumbers|assignLessonNumbers/);
- const deploy=readFileSync(new URL('../../scripts/deploy-full-vds.sh',import.meta.url),'utf8');
+ // In a source checkout scripts/ is next to server/. On VDS the API is
+ // copied to /opt/artems-carbon/server, while scripts/ lives in repo/.
+ const candidates=[
+  new URL('../../scripts/deploy-full-vds.sh',import.meta.url),
+  new URL('../../repo/scripts/deploy-full-vds.sh',import.meta.url)
+ ];
+ const deployPath=candidates.find(url=>existsSync(url));
+ assert.ok(deployPath,'deployment script must exist in checkout or VDS repo');
+ const deploy=readFileSync(deployPath,'utf8');
  assert.match(deploy,/REVIEW_MARKER=.*email-preview-20261202-attempted/);
  assert.match(deploy,/install -o root -g root -m 0600 \/dev\/null "\$REVIEW_MARKER"/);
  assert.match(deploy,/systemctl start artems-carbon-mail-preview-20261202\.service/);
