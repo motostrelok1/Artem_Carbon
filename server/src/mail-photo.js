@@ -12,3 +12,10 @@ export function resolveLessonPhotoPath({
     .filter(Boolean)
     .find(path=>existsSync(path))??null;
 }
+
+// Include the same project photo for lessons and the 10 RUB digital promo.
+// Ordinary merchandise emails retain their original layout.
+export function shouldAttachProjectPhoto(items){
+ return Array.isArray(items)&&items.some(item=>
+  item.sku==='video_lesson'||item.sku==='promo_carbon_care');
+}
