@@ -271,6 +271,84 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.ok(!doubleRelease.some(x=>x.orderId===secondOrder),
    'a cancelled order never enters reconciliation again');
 
+  // Restart with ordinary sales OFF and admin-only 10 RUB fiscal test ON.
+  await new Promise(resolve=>{app.once('exit',resolve);app.kill('SIGTERM')});
+  app=spawn(process.execPath,['src/app.js'],{
+   cwd:new URL('..',import.meta.url).pathname,
+   env:{...process.env,DATABASE_URL:dbUrl,PORT:String(port),
+    PAYMENTS_ENABLED:'false',FISCAL_SMOKE_ENABLED:'true',EMAIL_ENABLED:'true',
+    ADMIN_PASSWORD_HASH:'ci-salt:'+scryptSync('ci-fiscal-admin','ci-salt',64).toString('hex'),
+    SESSION_SECRET:'ci-only-fiscal-smoke-secret',
+    TBANK_TERMINAL_KEY:'offline-terminal',TBANK_PASSWORD:'CI-only-secret',
+    TBANK_API_URL:'http://127.0.0.1:'+bankPort+'/v2',
+    TBANK_TAXATION:'usn_income',TBANK_ITEM_TAX:'none',
+    API_PUBLIC_URL:'https://offline.example.invalid',
+    PUBLIC_SITE_URL:'https://motostrelok1.github.io',PUBLIC_BASE_PATH:'/Artem_Carbon/'},
+   stdio:'ignore'
+  });
+  let ready2=false;
+  for(let i=0;i<70;i++){
+   if(app.exitCode!==null)throw Error('Fiscal smoke process exited');
+   try{const x=await fetch(base+'/health');if(x.ok){ready2=true;break}}catch{}
+   await new Promise(r=>setTimeout(r,100));
+  }
+  assert.equal(ready2,true);
+  assert.equal((await fetch(base+'/api/orders',{
+   method:'POST',headers:{'Content-Type':'application/json','Origin':'https://motostrelok1.github.io'},
+   body:JSON.stringify({email:buyer.email,items:[{sku:'video_lesson',quantity:1}]})
+  })).status,503,'public checkout remains disabled');
+  const smokeRequest=(cookie,origin='https://motostrelok1.github.io')=>fetch(base+'/api/admin/fiscal-smoke',{
+   method:'POST',headers:{'Content-Type':'application/json','Origin':origin,...(cookie?{Cookie:cookie}:{})},
+   body:JSON.stringify({email:buyer.email,confirmRealPayment:true})
+  });
+  assert.equal((await smokeRequest()).status,401);
+  const login=await fetch(base+'/api/admin/login',{
+   method:'POST',headers:{'Content-Type':'application/json','Origin':'https://motostrelok1.github.io'},
+   body:JSON.stringify({password:'ci-fiscal-admin'})
+  });
+  assert.equal(login.status,200);
+  const cookie=login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie?.startsWith('artems_admin='));
+  assert.equal((await smokeRequest(cookie,'https://evil.example')).status,403);
+  const start=await smokeRequest(cookie);
+  assert.equal(start.status,200);
+  const smoke=await start.json();
+  assert.equal(smoke.amountKopecks,1000);
+  assert.ok(smoke.paymentUrl.startsWith('https://bank.invalid/'));
+  const bankSmoke=bankRequests.at(-1);
+  assert.equal(bankSmoke.Amount,1000);
+  assert.equal(bankSmoke.Receipt.Email,buyer.email);
+  assert.equal(bankSmoke.Receipt.Items[0].Price,1000);
+  assert.equal(bankSmoke.Receipt.Items[0].Amount,1000);
+  assert.equal(bankSmoke.Receipt.Items[0].Quantity,1);
+  assert.equal(bankSmoke.Receipt.Items[0].Tax,'none');
+  assert.equal(bankSmoke.Receipt.Items[0].PaymentObject,'intellectual_activity');
+  assert.equal((await smokeRequest(cookie)).status,409,'only one test order');
+  const other={TerminalKey:'offline-terminal',PaymentId:'offline-2',OrderId:created[0].orderId,
+   Amount:200000,Success:true,Status:'CONFIRMED'};
+  assert.equal((await notify({...other,Token:createToken(other,'CI-only-secret')})).status,503,
+   'smoke flag does not authorize ordinary webhook');
+  const event={TerminalKey:'offline-terminal',PaymentId:'offline-'+counter,OrderId:smoke.orderId,
+   Amount:1000,Success:true,Status:'CONFIRMED'};
+  const signed={...event,Token:createToken(event,'CI-only-secret')};
+  assert.equal((await notify(signed)).status,200);
+  assert.equal((await notify(signed)).status,200,'duplicate webhook idempotent');
+  const paid=await db.query('SELECT status FROM orders WHERE id=$1',[smoke.orderId]);
+  assert.equal(paid.rows[0].status,'paid');
+  const mail=await db.query('SELECT COUNT(*)::int n FROM email_outbox WHERE order_id=$1',[smoke.orderId]);
+  assert.equal(mail.rows[0].n,1);
+  const numbers=await db.query('SELECT COUNT(*)::int n FROM lesson_number_pool WHERE order_id=$1 OR reserved_order_id=$1',[smoke.orderId]);
+  assert.equal(numbers.rows[0].n,0);
+  const sold=await db.query('SELECT sold_lessons FROM public_lesson_sales');
+  assert.equal(Number(sold.rows[0].sold_lessons),0);
+  const state=await fetch(base+'/api/admin/fiscal-smoke',{headers:{Cookie:cookie}});
+  assert.equal((await state.json()).order.status,'paid');
+  const refund={...event,Status:'REFUNDED'};
+  assert.equal((await notify({...refund,Token:createToken(refund,'CI-only-secret')})).status,200);
+  const refunded=await db.query('SELECT status FROM orders WHERE id=$1',[smoke.orderId]);
+  assert.equal(refunded.rows[0].status,'refunded');
+
+
 
  }finally{
   if(app && app.exitCode===null){app.kill('SIGTERM');await new Promise(resolve=>{app.once('exit',resolve);setTimeout(resolve,1000).unref()})}
