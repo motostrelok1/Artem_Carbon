@@ -9,3 +9,8 @@
 .buyers-export:hover{border-color:#f22532}
 .buyers-note{font-size:13px;line-height:1.5;color:#c6c7ce;margin:8px 0 14px}
 @media(max-width:760px){.buyers-filters input{max-width:none}.buyers-export{width:100%}}
+
+.analytics-tabs{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 18px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.analytics-tabs button{background:#24262d;color:#d0d0d6;border:1px solid #454852;padding:10px 19px;font-weight:700}
+.analytics-tabs button.selected,.analytics-tabs button[aria-selected="true"]{border-color:var(--accent);background:#f225321c;color:#fff}
+.analytics-tabs button:hover{border-color:#ff6772}
