@@ -364,4 +364,21 @@
 
  Адрес банка: 127287, г. Москва, ул. Хуторская 2-я, д. 38А, стр. 26</div></section>
 </main><footer class="legal-docs-footer"><a href="./offer.html">Публичная оферта Artems Carbon</a><a href="./privacy.html">Политика обработки персональных данных</a><a href="./">Главная</a></footer>
-</body></html>
+<script>
+if(new URLSearchParams(location.search).get('embed')==='1'){
+ document.documentElement.classList.add('legal-embedded');
+ // Keep navigation between the two published documents inside this dialog.
+ document.querySelectorAll('.legal-switch a').forEach(link=>{
+  const url=new URL(link.getAttribute('href'),document.baseURI);
+  if(url.origin===location.origin&&['offer.html','privacy.html'].includes(url.pathname.split('/').pop())){
+   url.searchParams.set('embed','1');
+   link.href=url.pathname+url.search;
+  }
+ });
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+   parent.postMessage({type:'artems-legal-close'},location.origin);
+  }
+ });
+}
+</script></body></html>
