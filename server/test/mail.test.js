@@ -44,3 +44,15 @@ test('receipt footer does not promise unavailable fiscalization',()=>{
  assert.match(message.html,/6362/);
  assert.doesNotMatch(message.html,/Электронный кассовый чек отправляется через настроенную фискализацию/);
 });
+
+test('10 RUB promo sends genuine digital guide, no lesson or participation numbers',()=>{
+ const mail=purchaseMessage({id:'12345678-1234-1234-1234-123456789012',
+  email:'customer@example.org',amount_kopecks:1000,
+  items:[{sku:'promo_carbon_care',quantity:1,unit_price_kopecks:1000}]});
+ assert.match(mail.text,/Уход за карбоном/);
+ assert.match(mail.text,/микрофиброй/);
+ assert.match(mail.text,/10 ₽/);
+ assert.match(mail.text,/не включает видеоурок и номера участия/);
+ assert.doesNotMatch(mail.html,/Номера ваших видеоуроков/);
+ assert.doesNotMatch(mail.html,/Смотреть приобретённый видеоурок/);
+});

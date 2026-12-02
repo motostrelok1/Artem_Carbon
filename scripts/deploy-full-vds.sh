@@ -80,6 +80,15 @@ os.chmod(tmp,0o600); os.replace(tmp,p)
 PY
 chown artems-carbon:artems-carbon "$ENV_FILE"
 
+# One small, idempotent schema update for the guarded 10 RUB promo.
+# Run as postgres because prior schema was installed by the DB administrator.
+# The migration changes a CHECK constraint only; no orders or numbers are altered.
+if [[ -f "$SERVER_DIR/sql/008_fiscal_promo.sql" ]]; then
+  # Root opens the SQL file first: postgres cannot traverse the private server/ directory.
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon < "$SERVER_DIR/sql/008_fiscal_promo.sql"
+  echo "One-time fiscal promo SKU schema verified."
+fi
+
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm install --omit=dev"
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm test"
 
