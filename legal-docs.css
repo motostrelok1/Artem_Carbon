@@ -17,3 +17,21 @@
 .legal-docs-footer{padding:26px clamp(16px,5vw,70px);border-top:1px solid #3a3a42;display:flex;flex-wrap:wrap;gap:16px 26px;font-size:13px;color:#d0d0d7}
 .legal-docs-footer a:hover{color:#f22532}
 @media(max-width:600px){.legal-docs-header{flex-wrap:wrap}.legal-back{font-size:12px}.legal-pdf-text{font-size:14px;line-height:1.6}.legal-paper{padding:16px}.legal-docs-main h1{font-size:32px}}
+
+
+/* When opened in the site's legal dialog, only document content scrolls
+   inside the iframe. The dialog's own close button remains outside it. */
+.legal-embedded .legal-docs-header,
+.legal-embedded .legal-docs-footer,
+.legal-embedded .legal-docs-main>.eyebrow,
+.legal-embedded .legal-docs-main>h1{display:none}
+.legal-embedded .legal-docs-main{width:100%;max-width:none;margin:0;
+ padding:clamp(12px,2.5vw,24px)}
+.legal-embedded .legal-switch{position:sticky;top:0;z-index:2;
+ margin:0 0 18px;padding:12px 0;background:#101115;
+ border-bottom:1px solid #3c3c44}
+.legal-embedded .legal-paper{margin:12px 0;padding:clamp(12px,2.5vw,28px)}
+@media(max-width:550px){
+ .legal-embedded .legal-switch{gap:8px}
+ .legal-embedded .legal-switch a{flex:1 1 auto;padding:10px;font-size:12px}
+}
