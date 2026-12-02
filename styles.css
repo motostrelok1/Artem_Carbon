@@ -957,3 +957,14 @@ main{padding-top:var(--site-header-height)}
  .lesson-format-packs .lesson-format-card p{font-size:14px}
  .lesson-format-packs .lesson-format-price{font-size:25px}
 }
+
+/* Public legal links and consent controls */
+footer .footer-legal{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px 20px;max-width:690px}
+footer .footer-legal a{color:#d4d4db;text-decoration:underline;text-decoration-color:#7c7c86;text-underline-offset:3px}
+footer .footer-legal a:hover{color:#ff6f79}
+.checkout-consent a,.product-checkout-legal a{color:#ff7079;text-decoration:underline;text-underline-offset:3px}
+.product-checkout-legal{display:grid;gap:12px;margin:12px 0 18px;padding:14px;border:1px solid #55545a;background:rgba(10,10,14,.75);font-size:13px;line-height:1.5}
+.product-checkout-legal p{margin:0;color:#d5d5dd}
+.product-checkout-legal label{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+.product-checkout-legal input{width:17px;height:17px;margin:2px 0 0;accent-color:#f22532;flex:none}
+@media(max-width:550px){footer .footer-legal{justify-content:center}footer .footer-legal a{display:block}}
