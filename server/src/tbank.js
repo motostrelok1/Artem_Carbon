@@ -69,3 +69,27 @@ export async function getPaymentState({terminalKey,password,paymentId,endpoint},
   throw new Error('GetState response not authoritative');
  return state;
 }
+
+
+/**
+ * Query an order by merchant OrderId when /Init's response was lost.
+ * T-Bank's classic e-acquiring /v2/CheckOrder returns Payments[], not the
+ * same response shape as /GetState. Treat it as DISCOVERY only: callers must
+ * independently confirm each discovered PaymentId using /GetState.
+ */
+export async function checkOrder({terminalKey,password,orderId,endpoint},fetcher=fetch){
+ if(!terminalKey||!password||!orderId||!endpoint)throw Error('CheckOrder configuration incomplete');
+ const payload={TerminalKey:terminalKey,OrderId:String(orderId)};
+ payload.Token=createToken(payload,password);
+ const response=await fetcher(endpoint.replace(/\/$/,'')+'/CheckOrder',{
+  method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)
+ });
+ if(!response.ok)throw Error('CheckOrder request failed');
+ const data=await response.json();
+ if(data.Success!==true||data.TerminalKey!==terminalKey||
+    String(data.OrderId)!==String(orderId)||!Array.isArray(data.Payments)||
+    data.Payments.length>25)
+  throw Error('CheckOrder response not authoritative');
+ return data.Payments;
+}
