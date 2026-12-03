@@ -35,12 +35,34 @@ export function purchaseMessage(order){
  }
  const accessText=accessUrl?'\\nОткрыть ваш видеоурок: '+accessUrl+'\\n':'';
  const accessHtml=accessUrl?'<p><a style="display:inline-block;background:#f22532;padding:12px 18px;color:#fff;text-decoration:none;font-weight:bold" href="'+escapeHtml(accessUrl)+'">Смотреть приобретённый видеоурок</a></p>':'';
- const photoHtml=order.hasProjectPhoto?'<img src="cid:artems-project-photo" alt="Artem Carbon — фото автомобильного проекта" width="600" style="display:block;width:100%;max-width:600px;height:auto;margin:15px auto;border:0">':'';
+ const photoHtml=order.hasProjectPhoto?'<tr><td style="padding:0 28px 24px"><img src="cid:artems-project-photo" alt="Artem Carbon — фото автомобильного проекта" width="544" style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:3px"></td></tr>':'';
  const promoText=containsPromo?'\n\nВаша электронная памятка «Уход за карбоном»:\n1. Удаляйте пыль мягкой чистой микрофиброй.\n2. Для обычной очистки используйте воду и мягкое нейтральное моющее средство.\n3. Избегайте абразивов и агрессивных растворителей.\n4. Перед применением любого средства сверяйтесь с рекомендациями изготовителя покрытия.\n':'';
- const promoHtml=containsPromo?'<section><h3>Памятка «Уход за карбоном»</h3><ol><li>Удаляйте пыль мягкой чистой микрофиброй.</li><li>Для обычной очистки используйте воду и мягкое нейтральное моющее средство.</li><li>Избегайте абразивов и агрессивных растворителей.</li><li>Перед применением любого средства сверяйтесь с рекомендациями изготовителя покрытия.</li></ol></section>':'';
+ const promoHtml=containsPromo?'<h3 style="margin:24px 0 10px;color:#fff;font-size:19px;line-height:1.35">Памятка «Уход за карбоном»</h3><ol style="margin:0 0 22px;padding-left:22px;font-size:16px;line-height:1.65;color:#e5e5ea"><li style="padding:0 0 8px">Удаляйте пыль мягкой чистой микрофиброй.</li><li style="padding:0 0 8px">Для обычной очистки используйте воду и мягкое нейтральное моющее средство.</li><li style="padding:0 0 8px">Избегайте абразивов и агрессивных растворителей.</li><li style="padding:0 0 8px">Перед применением любого средства сверяйтесь с рекомендациями изготовителя покрытия.</li></ol>':'';
  const note=containsPromo?'Памятка предоставлена в этом письме. Покупка не включает видеоурок и номера участия.':containsLesson?(accessUrl?'Ссылка предназначена для покупателя. Не пересылайте её посторонним.':'Информация о доступе к видеообучению будет направлена отдельно после настройки защищённой выдачи доступа.'):'По вопросам заказа свяжитесь с мастерской.';
  const text=`Здравствуйте!\n\nОплата заказа ${short} подтверждена.\n\n${itemsText}\nИтого: ${fmt(order.amount_kopecks)}\n${numberText}${accessText}${promoText}\n\n${note}\n\nАртём ответит на вопросы в Instagram: https://www.instagram.com/artems_carbon\n\nArtem Carbon\nЭто автоматическое письмо, отвечать на него не нужно.`;
- const tr=rows.map(x=>`<tr><td style="padding:9px;border-bottom:1px solid #ddd">${escapeHtml(x.name)}</td><td style="padding:9px;border-bottom:1px solid #ddd">${x.quantity}</td><td style="padding:9px;border-bottom:1px solid #ddd">${escapeHtml(fmt(x.price*x.quantity))}</td></tr>`).join('');
- const html=`<!doctype html><html lang="ru"><meta charset="utf-8"><body style="font-family:Arial,sans-serif;background:#101014;color:#fff;padding:24px"><main style="max-width:650px;margin:auto;background:#1c1d22;padding:24px"><h1>ARTEM <span style="color:#f22532">CARBON</span></h1>${photoHtml}<h2>Оплата подтверждена</h2><p>Номер заказа: <strong>${escapeHtml(short)}</strong></p><table style="width:100%;background:#fff;color:#222;border-collapse:collapse"><thead><tr><th align="left">Товар</th><th>Кол-во</th><th>Сумма</th></tr></thead><tbody>${tr}</tbody></table><h2>Итого: ${escapeHtml(fmt(order.amount_kopecks))}</h2>${numberHtml}${accessHtml}${promoHtml}<p>${escapeHtml(note)}</p><p>Вопросы Артёму: <a style="color:#ff737c" href="https://www.instagram.com/artems_carbon">Instagram</a></p><p style="color:#aaa;font-size:12px">Это автоматическое письмо с информацией о заказе, не являющееся кассовым чеком.</p></main></body></html>`;
+ const tr=rows.map(x=>`<tr><td width="62%" style="padding:13px 12px;border-bottom:1px solid #e9e9eb;font-size:15px;line-height:1.4;word-break:break-word">${escapeHtml(x.name)}</td><td width="15%" align="center" style="padding:13px 5px;border-bottom:1px solid #e9e9eb;font-size:15px">${x.quantity}</td><td width="23%" align="right" style="padding:13px 12px;border-bottom:1px solid #e9e9eb;font-size:15px;white-space:nowrap">${escapeHtml(fmt(x.price*x.quantity))}</td></tr>`).join('');
+ // Email-safe layout: fixed width presentation table with an adaptive 100% fallback.
+ // Critical styles are inline for Mail.ru and other desktop mail readers.
+ const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#101014;color:#fff;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;background:#101014"><tr><td align="center" style="padding:22px 10px">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" align="center" style="width:100%;max-width:600px;border-collapse:collapse;background:#1c1d22">
+<tr><td style="padding:26px 28px 20px">
+<h1 style="margin:0;color:#fff;font-size:27px;line-height:1.2;font-weight:800;letter-spacing:.4px">ARTEM <span style="color:#f22532">CARBON</span></h1>
+</td></tr>
+${photoHtml}
+<tr><td style="padding:0 28px 28px">
+<h2 style="font-size:23px;line-height:1.3;color:#fff;margin:0 0 10px">Оплата подтверждена</h2>
+<p style="font-size:15px;line-height:1.5;color:#d0d0d8;margin:0 0 22px">Номер заказа: <strong style="color:#fff">${escapeHtml(short)}</strong></p>
+<table role="table" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;border-collapse:collapse;table-layout:fixed;background:#fff;color:#222">
+<thead><tr style="background:#f0f0f2"><th width="62%" align="left" style="padding:12px;font-size:14px;line-height:1.3;color:#333">Товар</th><th width="15%" align="center" style="padding:12px 5px;font-size:14px;color:#333">Кол-во</th><th width="23%" align="right" style="padding:12px;font-size:14px;color:#333">Сумма</th></tr></thead>
+<tbody>${tr}</tbody></table>
+<p style="font-size:22px;font-weight:bold;margin:20px 0 12px;line-height:1.3;color:#fff">Итого: ${escapeHtml(fmt(order.amount_kopecks))}</p>
+${numberHtml}${accessHtml}${promoHtml}
+<p style="font-size:15px;line-height:1.6;color:#e5e5ea;margin:20px 0">${escapeHtml(note)}</p>
+<p style="font-size:15px;line-height:1.6;color:#e5e5ea;margin:0 0 20px">Вопросы Артёму: <a style="color:#ff737c;text-decoration:underline" href="https://www.instagram.com/artems_carbon">Instagram</a></p>
+<p style="font-size:12px;line-height:1.5;color:#a8a8af;border-top:1px solid #414149;padding-top:18px;margin:0">Это автоматическое письмо с информацией о заказе, не являющееся кассовым чеком.</p>
+</td></tr></table>
+</td></tr></table></body></html>`;
  return {to:email,subject:title,text,html,messageId:'<order-'+id+'@artems-carbon.example>'};
 }
