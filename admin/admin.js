@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);const API='';let currentView='overview',orderPage=1,buyersPage=1,buyersSearch='';
+const $=id=>document.getElementById(id);const API='';let currentView='overview',orderPage=1,buyersPage=1,buyersSearch='',unpaidPage=1,analyticsTab='sales';
 const money=v=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(v||0)/100);
 const num=v=>new Intl.NumberFormat('ru-RU').format(Number(v||0));
 const date=v=>v?new Date(v).toLocaleString('ru-RU'):'—';
@@ -9,15 +9,63 @@ function setStatus(message,error=false){$('status').textContent=message;$('statu
 function showLogin(){ $('application').hidden=true;$('login').hidden=false}
 function showApp(){ $('login').hidden=true;$('application').hidden=false}
 async function loadOverview(){const d=await api('/api/admin/overview');const root=$('overviewMetrics');root.replaceChildren(metric('Оплаченные заказы',num(d.paid_orders)),metric('Покупатели',num(d.customers)),metric('Выручка',money(d.revenue_kopecks)),metric('Ожидают оплаты',num(d.pending_orders)),metric('Нужна сверка с банком',num(d.payment_id_unconfirmed),'Нет PaymentId более 2 минут'),metric('Возвращено заказов',num(d.refunded_orders)),metric('Продано видеоуроков',num(d.sold_lessons),'из 9 500'),metric('Писем в очереди / ошибке',num(d.email_pending)));$('overviewProgress').textContent='Продано '+num(d.sold_lessons)+' из 9 500 видеоуроков'}
-async function loadAnalytics(){const d=await api('/api/admin/analytics?period='+encodeURIComponent($('period').value));const root=$('analyticsMetrics');root.replaceChildren(metric('Оплатившие покупатели',num(d.uniquePaidCustomers)),metric('Оплаченные заказы',num(d.paidOrders)),metric('Проданные видеоуроки',num(d.soldLessons)),metric('Выручка',money(d.netRevenueKopecks)));const chart=$('chart');chart.replaceChildren();const points=d.dailyRevenue||[];const max=Math.max(1,...points.map(x=>Number(x.amountKopecks)||0));if(!points.length)chart.textContent='За выбранный период продаж нет';for(const p of points){const bar=document.createElement('div');bar.className='chart-column';bar.style.height=Math.max(3,(Number(p.amountKopecks)||0)/max*125)+'px';bar.title=p.date+' · '+money(p.amountKopecks);const t=document.createElement('span');t.textContent=p.date.slice(5);bar.append(t);chart.append(bar)}const body=$('analyticsRows');body.replaceChildren();for(const x of d.orders||[]){const tr=document.createElement('tr');cell(tr,x.orderId);cell(tr,x.paidAt);cell(tr,x.product);cell(tr,num(x.quantity));cell(tr,money(x.amountKopecks));body.append(tr)}if(!body.rows.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=5;td.textContent='Нет оплаченных заказов'}await loadBuyers()}
+async function loadAnalytics(){const d=await api('/api/admin/analytics?period='+encodeURIComponent($('period').value));const root=$('analyticsMetrics');root.replaceChildren(metric('Оплатившие покупатели',num(d.uniquePaidCustomers)),metric('Оплаченные заказы',num(d.paidOrders)),metric('Проданные видеоуроки',num(d.soldLessons)),metric('Выручка',money(d.netRevenueKopecks)));const chart=$('chart');chart.replaceChildren();const points=d.dailyRevenue||[];const max=Math.max(1,...points.map(x=>Number(x.amountKopecks)||0));if(!points.length)chart.textContent='За выбранный период продаж нет';for(const p of points){const bar=document.createElement('div');bar.className='chart-column';bar.style.height=Math.max(3,(Number(p.amountKopecks)||0)/max*125)+'px';bar.title=p.date+' · '+money(p.amountKopecks);const t=document.createElement('span');t.textContent=p.date.slice(5);bar.append(t);chart.append(bar)}const body=$('analyticsRows');body.replaceChildren();for(const x of d.orders||[]){const tr=document.createElement('tr');cell(tr,x.orderId);cell(tr,x.paidAt);cell(tr,x.product);cell(tr,num(x.quantity));cell(tr,money(x.amountKopecks));body.append(tr)}if(!body.rows.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=5;td.textContent='Нет оплаченных заказов'}await loadBuyers();if(analyticsTab==='unpaid')await loadUnpaidOrders()}
 function selectAnalyticsTab(name){
- const buyers=name==='buyers';
- $('analyticsSales').hidden=buyers;
- $('analyticsBuyers').hidden=!buyers;
- $('analyticsSalesTab').classList.toggle('selected',!buyers);
- $('analyticsBuyersTab').classList.toggle('selected',buyers);
- $('analyticsSalesTab').setAttribute('aria-selected',String(!buyers));
- $('analyticsBuyersTab').setAttribute('aria-selected',String(buyers));
+ analyticsTab=['sales','buyers','unpaid'].includes(name)?name:'sales';
+ for(const [tab,panel] of [['sales','analyticsSales'],['buyers','analyticsBuyers'],
+  ['unpaid','analyticsUnpaid']]){
+  const selected=analyticsTab===tab;
+  $(panel).hidden=!selected;
+  const btn=$(tab==='sales'?'analyticsSalesTab':tab==='buyers'?'analyticsBuyersTab':'analyticsUnpaidTab');
+  btn.classList.toggle('selected',selected);
+  btn.setAttribute('aria-selected',String(selected));
+ }
+ if(analyticsTab==='unpaid')loadUnpaidOrders().catch(e=>setStatus(e.message,true));
+}
+async function loadUnpaidOrders(){
+ const status=$('unpaidStatus').value;
+ const data=await api('/api/admin/unpaid-orders?status='+encodeURIComponent(status)+'&page='+unpaidPage);
+ const m=data.metrics;
+ const metrics=$('unpaidMetrics');
+ metrics.replaceChildren(
+  metric('Ожидают',num(m.pending)),
+  metric('Отменены',num(m.cancelled)),
+  metric('Неизвестен Payment ID',num(m.missing_payment_id),'Нужна банковская сверка'),
+  metric('Просроченные резервы',num(m.expired_holds),'Номер нельзя освобождать без ответа банка')
+ );
+ const body=$('unpaidRows');body.replaceChildren();
+ for(const x of data.items){
+  const tr=document.createElement('tr');
+  cell(tr,date(x.created_at));cell(tr,x.email);
+  cell(tr,x.order_id);
+  cell(tr,(x.items||[]).map(v=>(v.sku==='video_lesson'?'Видеоурок':v.sku)+' × '+v.quantity).join(', '));
+  cell(tr,money(x.amount_kopecks));
+  const st=cell(tr,'');st.append(pill(x.status));
+  if(x.bank_review_required){
+   const w=document.createElement('div');w.className='warn';
+   w.textContent='Требуется сверка с Т-Банком (нет PaymentId)';
+   st.append(w);
+  }
+  const held=(x.held_numbers||[]).map(n=>String(n).padStart(4,'0'));
+  cell(tr,held.length?held.join(', '):(x.released_at?'Освобождены':'—'));
+  cell(tr,x.reservation_expires_at?date(x.reservation_expires_at):'—');
+  cell(tr,x.provider_payment_id||'—');
+  const bank=[x.cancellation_bank_status,x.recovered_bank_status,x.last_webhook_status]
+   .filter(Boolean);
+  cell(tr,[
+   bank.length?'Статус: '+bank[0]:'Статус банка неизвестен',
+   x.recovery_outcome?'Восстановление: '+x.recovery_outcome:'',
+   x.released_at?'Освобождено: '+date(x.released_at):''
+  ].filter(Boolean).join(' · '));
+  body.append(tr);
+ }
+ if(!data.items.length){
+  const tr=body.insertRow(),td=tr.insertCell();
+  td.colSpan=10;td.textContent='Неоплаченных и отменённых заказов не найдено';
+ }
+ $('unpaidCount').textContent='Всего: '+num(data.total)+' · Страница '+data.page;
+ $('unpaidPrev').disabled=unpaidPage<=1;
+ $('unpaidNext').disabled=unpaidPage*data.pageSize>=data.total;
 }
 async function loadBuyers(){
  const query='?page='+buyersPage+'&search='+encodeURIComponent(buyersSearch);
@@ -181,6 +229,10 @@ $('fiscalSmokeCancel').addEventListener('click',async()=>{
 });
 $('analyticsSalesTab').addEventListener('click',()=>selectAnalyticsTab('sales'));
 $('analyticsBuyersTab').addEventListener('click',()=>selectAnalyticsTab('buyers'));
+$('analyticsUnpaidTab').addEventListener('click',()=>selectAnalyticsTab('unpaid'));
+$('unpaidStatus').addEventListener('change',()=>{unpaidPage=1;loadUnpaidOrders().catch(e=>setStatus(e.message,true))});
+$('unpaidPrev').addEventListener('click',()=>{unpaidPage=Math.max(1,unpaidPage-1);loadUnpaidOrders().catch(e=>setStatus(e.message,true))});
+$('unpaidNext').addEventListener('click',()=>{unpaidPage++;loadUnpaidOrders().catch(e=>setStatus(e.message,true))});
 $('buyersFind').addEventListener('click',()=>{
  buyersSearch=$('buyersSearch').value.trim();buyersPage=1;loadBuyers().catch(e=>setStatus(e.message,true));
 });
