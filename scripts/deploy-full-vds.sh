@@ -475,6 +475,37 @@ systemctl is-active --quiet artems-carbon-init-recovery.timer || {
 echo "Init recovery timer installed, gated by payments and INIT_RECOVERY_ENABLED."
 
 
+# Daily, read-only PostgreSQL backup with full scratch restore before marking
+# successful. Confined to postgres and protected from web access; 72h retention.
+BACKUP_SOURCE="$REPO_DIR/scripts/backup-production-verified.sh"
+BACKUP_SERVICE="$REPO_DIR/config/systemd/artems-carbon-backup.service"
+BACKUP_TIMER="$REPO_DIR/config/systemd/artems-carbon-backup.timer"
+[[ -s "$BACKUP_SOURCE" && -s "$BACKUP_SERVICE" && -s "$BACKUP_TIMER" ]] || {
+  echo "Verified backup service files missing." >&2; exit 1;
+}
+bash -n "$BACKUP_SOURCE"
+install -d -o root -g root -m 0755 /usr/local/libexec/artems-carbon
+install -o root -g postgres -m 0750 "$BACKUP_SOURCE" /usr/local/libexec/artems-carbon/backup-production-verified.sh
+install -d -o postgres -g postgres -m 0700 /var/backups/artems-carbon
+install -o root -g root -m 0644 "$BACKUP_SERVICE" /etc/systemd/system/artems-carbon-backup.service
+install -o root -g root -m 0644 "$BACKUP_TIMER" /etc/systemd/system/artems-carbon-backup.timer
+systemctl daemon-reload
+systemctl enable --now artems-carbon-backup.timer
+systemctl restart artems-carbon-backup.timer
+systemctl is-active --quiet artems-carbon-backup.timer || {
+  echo "Backup timer failed to start" >&2; exit 1;
+}
+BACKUP_BOOTSTRAP_MARKER="$APP_ROOT/.verified-backup-bootstrap-20261203-attempted"
+if [[ ! -e "$BACKUP_BOOTSTRAP_MARKER" ]]; then
+  install -o root -g root -m 0600 /dev/null "$BACKUP_BOOTSTRAP_MARKER"
+  echo "First verified production backup requested..."
+  if systemctl start artems-carbon-backup.service; then
+    echo "First production backup and scratch restore verified."
+  else
+    echo "WARNING: backup verification failed; daily timer remains installed. Investigate logs." >&2
+  fi
+fi
+
 echo "Full website + admin + API deployed on this VDS over HTTPS."
 
 # User-requested ONE-TIME buyer-email layout review (02.12.2026).
