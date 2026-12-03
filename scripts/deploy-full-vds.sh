@@ -500,3 +500,27 @@ if [[ -f "$LESSON_REVIEW_SOURCE" && -f "$SERVER_DIR/src/lesson-approval-send.js"
     echo "Masked lesson approval was already attempted; no duplicate email."
   fi
 fi
+
+
+# User-requested final Telegram CTA test: one masked sample with the private
+# invite read ONLY from VDS .env (never stored in GitHub or logs).
+# Root-only marker is created before SMTP to prevent duplicate sends from
+# repeated or parallel GitHub Actions deployment invocations.
+TELEGRAM_REVIEW_SOURCE="$REPO_DIR/config/systemd/artems-carbon-mail-telegram-review-20261203.service"
+TELEGRAM_REVIEW_TARGET="/etc/systemd/system/artems-carbon-mail-telegram-review-20261203.service"
+TELEGRAM_REVIEW_MARKER="$APP_ROOT/.email-telegram-review-20261203-attempted"
+if [[ -f "$TELEGRAM_REVIEW_SOURCE" && -f "$SERVER_DIR/src/telegram-review-send.js" ]]; then
+  install -o root -g root -m 0644 "$TELEGRAM_REVIEW_SOURCE" "$TELEGRAM_REVIEW_TARGET"
+  systemctl daemon-reload
+  if [[ ! -e "$TELEGRAM_REVIEW_MARKER" ]]; then
+    install -o root -g root -m 0600 /dev/null "$TELEGRAM_REVIEW_MARKER"
+    echo "One-time masked Telegram CTA email requested; checking private VDS configuration..."
+    if systemctl start artems-carbon-mail-telegram-review-20261203.service; then
+      echo "One-time Telegram CTA review email accepted by SMTP."
+    else
+      echo "WARNING: Telegram CTA email review failed or invite missing; no automatic retry." >&2
+    fi
+  else
+    echo "One-time Telegram CTA review already attempted; skipping duplicate."
+  fi
+fi
