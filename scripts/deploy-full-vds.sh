@@ -95,6 +95,12 @@ if [[ -f "$SERVER_DIR/sql/009_smoke_payment_url.sql" ]]; then
   echo "Fiscal smoke payment link schema verified."
 fi
 
+# Idempotent audit schema for T-Bank /Init recovery by OrderId.
+if [[ -f "$SERVER_DIR/sql/010_init_recovery_audit.sql" ]]; then
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon < "$SERVER_DIR/sql/010_init_recovery_audit.sql"
+  echo "Lost Init payment recovery audit schema verified."
+fi
+
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm install --omit=dev"
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm test"
 
@@ -450,6 +456,24 @@ systemctl is-active --quiet artems-carbon-reconcile.timer || {
   echo "Reservation reconciliation timer failed to start." >&2; exit 1;
 }
 echo "Reservation reconciliation timer installed; guarded by PAYMENTS_ENABLED and RECONCILIATION_ENABLED."
+# CheckOrder-based recovery for lost Init response: installed but disabled by
+# default. Its service runs ONLY if PAYMENTS_ENABLED and INIT_RECOVERY_ENABLED
+# are explicitly true in the private VDS .env.
+INIT_RECOVERY_SOURCE="$REPO_DIR/config/systemd/artems-carbon-init-recovery.service"
+INIT_RECOVERY_TIMER_SOURCE="$REPO_DIR/config/systemd/artems-carbon-init-recovery.timer"
+[[ -s "$INIT_RECOVERY_SOURCE" && -s "$INIT_RECOVERY_TIMER_SOURCE" ]] || {
+  echo "Init recovery service files are missing." >&2; exit 1;
+}
+install -o root -g root -m 0644 "$INIT_RECOVERY_SOURCE" /etc/systemd/system/artems-carbon-init-recovery.service
+install -o root -g root -m 0644 "$INIT_RECOVERY_TIMER_SOURCE" /etc/systemd/system/artems-carbon-init-recovery.timer
+systemctl daemon-reload
+systemctl enable --now artems-carbon-init-recovery.timer
+systemctl restart artems-carbon-init-recovery.timer
+systemctl is-active --quiet artems-carbon-init-recovery.timer || {
+  echo "Init recovery timer failed to start." >&2; exit 1;
+}
+echo "Init recovery timer installed, gated by payments and INIT_RECOVERY_ENABLED."
+
 
 echo "Full website + admin + API deployed on this VDS over HTTPS."
 
