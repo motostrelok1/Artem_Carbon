@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 
-const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+// In VDS the live server tests are in /opt/artems-carbon/server/test,
+// while static admin/config/scripts sources live in /opt/artems-carbon/repo.
+// In CI they all live together in a normal repository checkout.
+const sourcePath=path=>{
+ if(!path.startsWith('../../'))return new URL(path,import.meta.url);
+ const relative=path.slice(6);
+ const repository=new URL('../../repo/'+relative,import.meta.url);
+ return existsSync(repository)?repository:new URL(path,import.meta.url);
+};
+const read=path=>readFileSync(sourcePath(path),'utf8');
 
 test('unpaid report is admin-authenticated and exposes pending reservations safely',()=>{
  const api=read('../src/app.js');
@@ -31,7 +40,7 @@ test('nightly backup uses PostgreSQL isolated restore, checksum and <=72h retent
  const unit=read('../../config/systemd/artems-carbon-backup.service');
  const timer=read('../../config/systemd/artems-carbon-backup.timer');
  const deploy=read('../../scripts/deploy-full-vds.sh');
- const result=spawnSync('bash',['-n',new URL('../../scripts/backup-production-verified.sh',import.meta.url).pathname]);
+ const result=spawnSync('bash',['-n',sourcePath('../../scripts/backup-production-verified.sh').pathname]);
  assert.equal(result.status,0,result.stderr.toString());
  assert.match(backup,/id -un.*postgres/);
  assert.match(backup,/flock -n 9/);
