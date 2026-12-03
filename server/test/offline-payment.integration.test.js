@@ -846,6 +846,67 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM payment_recovery_audit WHERE order_id=ANY($1::uuid[])',
    [[pendingRecovery.id,paidRecovery.id,cancelledRecovery.id]])).rows[0].n,3);
 
+  // Final isolated public-goods checkout: no direct API bypass of either
+  // visible checkbox, even when only the buyer's email is collected.
+  await new Promise(resolve=>{app.once('exit',resolve);app.kill('SIGTERM')});
+  app=spawn(process.execPath,['src/app.js'],{
+   cwd:new URL('..',import.meta.url).pathname,
+   env:{...process.env,DATABASE_URL:dbUrl,PORT:String(port),
+    PAYMENTS_ENABLED:'true',FISCAL_SMOKE_ENABLED:'false',EMAIL_ENABLED:'false',
+    TBANK_TERMINAL_KEY:'offline-terminal',TBANK_PASSWORD:'CI-only-secret',
+    TBANK_API_URL:'http://127.0.0.1:'+bankPort+'/v2',
+    TBANK_TAXATION:'usn_income',TBANK_ITEM_TAX:'none',
+    API_PUBLIC_URL:'https://offline.example.invalid',
+    PUBLIC_SITE_URL:'https://motostrelok1.github.io',
+    PUBLIC_BASE_PATH:'/Artem_Carbon/'},
+   stdio:'ignore'
+  });
+  let goodsReady=false;
+  for(let k=0;k<70;k++){
+   if(app.exitCode!==null)throw Error('Physical checkout test API exited');
+   try{const health=await fetch(base+'/health');if(health.ok){goodsReady=true;break}}catch{}
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.equal(goodsReady,true);
+  const physicalPayload={email:'physical@example.org',
+   items:[{sku:'carbon_knife',quantity:1}]};
+  const physicalHeaders={'Content-Type':'application/json',
+   Origin:'https://motostrelok1.github.io'};
+  const physicalCheckout=async payload=>fetch(base+'/api/orders',{
+   method:'POST',headers:physicalHeaders,body:JSON.stringify(payload)
+  });
+  const missingLegal=await physicalCheckout(physicalPayload);
+  assert.equal(missingLegal.status,400,'physical checkout requires explicit legal consents');
+  assert.equal((await physicalCheckout({...physicalPayload,buyer:{
+   offerConsent:true,personalConsent:false
+  }})).status,400,'privacy consent cannot be bypassed');
+  assert.equal((await physicalCheckout({...physicalPayload,buyer:{
+   offerConsent:false,personalConsent:true
+  }})).status,400,'offer cannot be bypassed');
+  const goods=await physicalCheckout({...physicalPayload,buyer:{
+   offerConsent:true,personalConsent:true,marketingConsent:false
+  }});
+  assert.equal(goods.status,200,'physical product can be purchased after both legal consents');
+  const productOrder=await goods.json();
+  assert.match(productOrder.paymentUrl,/^https:\/\//);
+  const legalEvidence=await db.query(
+   'SELECT offer_accepted_at,offer_version,personal_data_consent_at,consent_policy_version,'+
+   'marketing_email_consent_at FROM orders WHERE id=$1',[productOrder.orderId]);
+  assert.ok(legalEvidence.rows[0].offer_accepted_at);
+  assert.ok(legalEvidence.rows[0].personal_data_consent_at);
+  assert.equal(legalEvidence.rows[0].offer_version,'2026-12-02');
+  assert.equal(legalEvidence.rows[0].consent_policy_version,'2026-12-02');
+  assert.equal(legalEvidence.rows[0].marketing_email_consent_at,null);
+  const goodItems=await db.query('SELECT sku,quantity FROM order_items WHERE order_id=$1',
+   [productOrder.orderId]);
+  assert.deepEqual(goodItems.rows.map(x=>x.sku),['carbon_knife']);
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool '+
+   'WHERE reserved_order_id=$1 OR order_id=$1',[productOrder.orderId]
+  )).rows[0].n,0,'physical goods must never reserve participation numbers');
+
+
+
 
 
  }finally{
