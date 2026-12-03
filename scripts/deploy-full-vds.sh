@@ -477,3 +477,26 @@ if [[ -f "$REVIEW_UNIT_SOURCE" && -f "$SERVER_DIR/src/email-review-send.js" ]]; 
   fi
 fi
 
+
+
+# Final customer-facing video-lesson confirmation preview (masked XXXX only).
+# Read-only SMTP operation, no lesson number allocation, no bank calls or DB writes.
+# Durable marker is placed BEFORE SMTP so repeated deploys do not resend.
+LESSON_REVIEW_SOURCE="$REPO_DIR/config/systemd/artems-carbon-mail-lesson-approval-20261203.service"
+LESSON_REVIEW_TARGET="/etc/systemd/system/artems-carbon-mail-lesson-approval-20261203.service"
+LESSON_REVIEW_MARKER="$APP_ROOT/.email-lesson-approval-20261203-attempted"
+if [[ -f "$LESSON_REVIEW_SOURCE" && -f "$SERVER_DIR/src/lesson-approval-send.js" ]]; then
+  install -o root -g root -m 0644 "$LESSON_REVIEW_SOURCE" "$LESSON_REVIEW_TARGET"
+  systemctl daemon-reload
+  if [[ ! -e "$LESSON_REVIEW_MARKER" ]]; then
+    install -o root -g root -m 0600 /dev/null "$LESSON_REVIEW_MARKER"
+    echo "Sending one masked lesson email for approval..."
+    if systemctl start artems-carbon-mail-lesson-approval-20261203.service; then
+      echo "Masked lesson approval email accepted by SMTP (check inbox)."
+    else
+      echo "WARNING: masked lesson approval email was not accepted; no auto-retry." >&2
+    fi
+  else
+    echo "Masked lesson approval was already attempted; no duplicate email."
+  fi
+fi
