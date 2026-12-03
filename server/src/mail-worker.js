@@ -2,7 +2,7 @@ import {resolveLessonPhotoPath,shouldAttachProjectPhoto} from './mail-photo.js';
 import pg from 'pg';
 import nodemailer from 'nodemailer';
 import {purchaseMessage} from './email-template.js';
-import {createLessonAccessUrl} from './lesson-access.js';
+import {validateTelegramLessonInviteUrl} from './lesson-telegram.js';
 const config={
  host:process.env.SMTP_HOST,port:Number(process.env.SMTP_PORT||465),
  user:process.env.SMTP_USER,password:process.env.SMTP_PASSWORD,from:process.env.SMTP_FROM,
@@ -47,10 +47,15 @@ async function processOne(){
   // Do not silently omit the expected photo; retry and expose the error instead.
   if(needsProjectPhoto&&!photoPath)throw Error('Project email photo 5.jpg missing');
   const hasProjectPhoto=Boolean(photoPath);
+  // No lesson email may be marked sent before the private Telegram invite is
+  // configured. A missing invite is retried by the regular email outbox.
+  // Never print the invite URL or expose it on the public site.
+  const telegramInviteUrl=hasLessons?
+   validateTelegramLessonInviteUrl(process.env.LESSON_TELEGRAM_INVITE_URL):null;
   const message=purchaseMessage({...r.rows[0],amount_kopecks:Number(r.rows[0].amount_kopecks),
    items:details.rows.map(x=>({...x,unit_price_kopecks:Number(x.unit_price_kopecks)})),
    lessonNumbers:serials.rows.map(x=>x.number),hasProjectPhoto,
-   lessonAccessUrl:hasLessons?createLessonAccessUrl(job.order_id):null});
+   telegramInviteUrl});
   if(hasProjectPhoto)message.attachments=[{
    filename:'5.jpg',path:photoPath,cid:'artems-project-photo',
    contentType:'image/jpeg',contentDisposition:'inline'
