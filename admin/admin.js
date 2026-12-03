@@ -116,20 +116,51 @@ $('fiscalSmokeForm').addEventListener('submit',async e=>{
  const start=$('fiscalSmokeStart'),link=$('fiscalSmokePayLink');
  start.disabled=true;link.hidden=true;
  $('fiscalSmokeStatus').textContent='Создаём платёж через Т-Банк…';
+ let checkoutTab=null;
+ let paymentCreated=false;
  try{
   if(!$('fiscalSmokeConfirm').checked)throw Error('Подтвердите реальный платёж');
+
+  // Open the tab synchronously during the user gesture: window.open after
+  // awaiting /Init would be blocked by most browsers as an unwanted popup.
+  // The bank URL is only known after the authenticated server reply arrives.
+  try{checkoutTab=window.open('about:blank','_blank')}catch{}
+  if(checkoutTab){
+   try{
+    checkoutTab.opener=null; // do not expose the admin window to the bank tab
+    checkoutTab.document.title='Открываем оплату Т-Банка';
+    checkoutTab.document.body.textContent='Создаём платёж на 10 ₽. Переход к Т-Банку…';
+   }catch{}
+  }
+
   const result=await api('/api/admin/fiscal-smoke',{method:'POST',
    body:JSON.stringify({email:$('fiscalSmokeEmail').value,confirmRealPayment:true})});
-  const url=new URL(result.paymentUrl);
-  if(url.protocol!=='https:'||url.username||url.password||url.port||!url.hostname)
-   throw Error('Недопустимый HTTPS-адрес платежной страницы');
+  paymentCreated=true;
+  const url=parseBankPaymentUrl(result.paymentUrl);
+  // Always retain the manual fallback; NEVER call Init twice if navigation fails.
   link.href=url.href;link.hidden=false;
+  let autoOpened=false;
+  if(checkoutTab&&!checkoutTab.closed){
+   try{
+    checkoutTab.location.replace(url.href);
+    autoOpened=true;
+   }catch{
+    try{checkoutTab.close()}catch{}
+   }
+  }
   $('fiscalSmokeStatus').textContent='Создан заказ '+result.orderId+
    ' на 10 ₽. Ссылка сохранена в админке. Домен платежа: '+url.hostname+
-   '. Убедитесь, что это форма Т-Банка и сумма 10 ₽, затем проверьте email и статус.';
+   (autoOpened
+    ? '. Страница оплаты автоматически открыта в новой вкладке. Проверьте сумму 10 ₽.'
+    : '. Браузер заблокировал новую вкладку — нажмите ссылку ниже для оплаты. Не создавайте заказ повторно.');
  }catch(error){
+  if(checkoutTab){
+   try{if(!checkoutTab.closed)checkoutTab.close()}catch{}
+  }
   $('fiscalSmokeStatus').textContent=error.message+
-   '. Если /Init завершился неопределённо, не повторяйте оплату без сверки с банком.';
+   (paymentCreated
+    ? '. Заказ уже создан: не создавайте второй. Обновите раздел, чтобы восстановить ссылку на оплату.'
+    : '. Если /Init завершился неопределённо, не повторяйте оплату без сверки с банком.');
  }
 });
 $('fiscalSmokeCancel').addEventListener('click',async()=>{

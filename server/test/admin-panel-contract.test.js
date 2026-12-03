@@ -91,3 +91,27 @@ test('recovery controls use admin-authenticated routes and preserve bank URL',as
  assert.match(api,/state\.Status==='NEW'/);
  assert.match(api,/state\.TerminalKey!==config\.terminal/);
 });
+
+
+test('new fiscal test payment opens bank tab automatically and keeps manual fallback',async()=>{
+ const html=await read('../../admin/index.html');
+ const js=await read('../../admin/admin.js');
+ const start=js.indexOf("document.getElementById('fiscalSmokeForm')"); // optional alias
+ const handlerStart=js.indexOf("$('fiscalSmokeForm').addEventListener('submit'");
+ const handlerEnd=js.indexOf("$('fiscalSmokeCancel').addEventListener",handlerStart);
+ assert.ok(handlerStart>=0&&handlerEnd>handlerStart);
+ const handler=js.slice(handlerStart,handlerEnd);
+ const open=handler.indexOf("window.open('about:blank','_blank')");
+ const init=handler.indexOf("await api('/api/admin/fiscal-smoke'");
+ assert.ok(open>=0&&init>open,'open new tab before any async Init request');
+ assert.match(handler,/checkoutTab\.opener=null/);
+ assert.match(handler,/parseBankPaymentUrl\(result\.paymentUrl\)/);
+ assert.match(handler,/checkoutTab\.location\.replace\(url\.href\)/);
+ assert.match(handler,/link\.href=url\.href;link\.hidden=false/);
+ assert.match(handler,/checkoutTab\.close\(\)/);
+ assert.match(handler,/Не создавайте заказ повторно/);
+ assert.match(handler,/не создавайте второй/);
+ assert.match(html,/id="fiscalSmokePayLink" hidden target="_blank" rel="noopener noreferrer"/);
+ assert.doesNotMatch(handler,/window\.location\s*=/,
+  'keep the admin tab open while the bank checkout opens separately');
+});
