@@ -244,9 +244,22 @@ app.get('/api/admin/system',adminAuth,(req,res)=>{
   editableSettings:false,fiscalSmokeEnabled:fiscalSmokeEnabled&&!enabled});
 });
 // Internal 10 RUB digital promo test. Never visible in public checkout.
+// Up to TWO actually completed 10 RUB diagnostic purchases. Canceled attempts
+// remain in history but can be retried; an unknown or pending Init blocks new
+// attempts until the bank state is reconciled. Never open public checkout.
+const MAX_FISCAL_SMOKE_COMPLETED=2;
+async function fiscalSmokeCounts(db=pool){
+ const result=await db.query(`
+  SELECT
+   COUNT(*) FILTER(WHERE o.status IN ('paid','refunded'))::int AS completed,
+   COUNT(*) FILTER(WHERE o.status NOT IN ('paid','refunded','cancelled'))::int AS unresolved
+  FROM orders o JOIN order_items i ON i.order_id=o.id
+  WHERE i.sku='promo_carbon_care'`);
+ return result.rows[0];
+}
 app.get('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
  try{
-  const r=await pool.query(`
+  const [r,counts]=await Promise.all([pool.query(`
    SELECT o.id::text AS order_id,o.status,o.amount_kopecks::text,
     o.provider_payment_id,o.smoke_payment_url AS payment_url,o.created_at,o.paid_at,c.email,
     (SELECT state FROM email_outbox e WHERE e.order_id=o.id AND e.kind='order_confirmation') AS email_state
@@ -254,10 +267,15 @@ app.get('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
    JOIN order_items i ON i.order_id=o.id
    JOIN customers c ON c.id=o.customer_id
    WHERE i.sku='promo_carbon_care'
-   ORDER BY o.created_at DESC LIMIT 1`);
+   ORDER BY o.created_at DESC LIMIT 1`),fiscalSmokeCounts()]);
   res.setHeader('Cache-Control','no-store');
   res.json({enabled:fiscalSmokeEnabled&&!enabled,bankConfigured:paymentConfigured(),
-   emailEnabled:process.env.EMAIL_ENABLED==='true',order:r.rows[0]||null});
+   emailEnabled:process.env.EMAIL_ENABLED==='true',order:r.rows[0]||null,
+   completedPayments:counts.completed,maxCompletedPayments:MAX_FISCAL_SMOKE_COMPLETED,
+   pendingPayments:counts.unresolved,
+   canCreate:fiscalSmokeEnabled&&!enabled&&paymentConfigured()&&
+    process.env.EMAIL_ENABLED==='true'&&counts.completed<MAX_FISCAL_SMOKE_COMPLETED&&
+    counts.unresolved===0});
  }catch(err){console.error('Fiscal smoke status failed',err.name);reject(res,503,'Test status unavailable')}
 });
 app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
@@ -273,12 +291,15 @@ app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query('BEGIN');
-  // Serialized one-time test, even across concurrent admin browsers.
+  // Serialize admin checkout creations with bank cancellation, including
+  // multiple tabs/browsers. Never allow a second payment while one is pending.
   await client.query('SELECT pg_advisory_xact_lock(2026,1000)');
-  const already=await client.query("SELECT 1 FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.sku='promo_carbon_care' AND o.status<>'cancelled' LIMIT 1");
-  if(already.rowCount){
+  const counts=await fiscalSmokeCounts(client);
+  if(counts.completed>=MAX_FISCAL_SMOKE_COMPLETED||counts.unresolved>0){
    await client.query('ROLLBACK');
-   return reject(res,409,'Fiscal test order already exists. Review bank status before any retry');
+   return reject(res,409,counts.unresolved>0?
+    'Existing fiscal test is unresolved. Reconcile the bank before retry':
+    'Maximum of two completed 10 RUB fiscal tests reached');
   }
   const customer=await client.query(
    'INSERT INTO customers(email) VALUES($1) ON CONFLICT(email) DO UPDATE SET email=EXCLUDED.email RETURNING id',
