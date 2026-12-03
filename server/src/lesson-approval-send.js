@@ -10,8 +10,7 @@ const REVIEW_EMAIL_SHA256='e4b488dd60bbed6f7dc3d9fae738a75f78eecbafd0ff3a2691c09
 const MOCK_ORDER_ID='ffffffff-ffff-ffff-ffff-ffffffffffff';
 // Synthetic examples only; NEVER read actual lesson_number_pool or send real numbers.
 const MOCK_NUMBERS=[9001,9002,9003,9004,9005];
-const MOCK_ACCESS_URL='https://api.artemcarbon.ru/api/lesson/watch?order='+MOCK_ORDER_ID+
- '#token=PREVIEW_ONLY_NOT_VALID';
+const MOCK_TELEGRAM_URL='https://t.me/+PREVIEW_ONLY_NOT_VALID';
 
 const sum=1000000; // 5 × 2000 ₽ (10000 ₽). No charge or bank operation.
 
@@ -21,7 +20,7 @@ export function makeMaskedLessonApprovalEmail({recipient=REVIEW_EMAIL,uuid=rando
  const generated=purchaseMessage({
   id:MOCK_ORDER_ID,email:recipient,amount_kopecks:sum,
   items:[{sku:'video_lesson',quantity:5,unit_price_kopecks:200000}],
-  lessonNumbers:MOCK_NUMBERS,lessonAccessUrl:MOCK_ACCESS_URL,hasProjectPhoto:true
+  lessonNumbers:MOCK_NUMBERS,telegramInviteUrl:MOCK_TELEGRAM_URL,hasProjectPhoto:true
  });
  let {html,text}=generated;
 
@@ -35,16 +34,17 @@ export function makeMaskedLessonApprovalEmail({recipient=REVIEW_EMAIL,uuid=rando
  text=text.replaceAll('FFFFFFFF','XXXX');
 
  // The real lesson CTA is shown for approval, but must not contain a usable URL.
- const originalLink='<a style="display:inline-block;background:#f22532;padding:12px 18px;color:#fff;text-decoration:none;font-weight:bold" href="'+MOCK_ACCESS_URL+'">Смотреть приобретённый видеоурок</a>';
+ const originalLink='<a style="display:inline-block;background:#f22532;padding:12px 18px;color:#fff;text-decoration:none;font-weight:bold" href="'+MOCK_TELEGRAM_URL+'">Смотреть приобретённый видеоурок</a>';
  if(!html.includes(originalLink))throw Error('Lesson button no longer matches the approved template');
  const disabledLink='<span style="display:inline-block;background:#f22532;padding:12px 18px;color:#fff;text-decoration:none;font-weight:bold;border-radius:3px">Смотреть приобретённый видеоурок (пример кнопки)</span>';
  html=html.replace(originalLink,disabledLink);
- text=text.replaceAll(MOCK_ACCESS_URL,'XXXX (в реальном письме будет индивидуальная ссылка)');
+ text=text.replaceAll(MOCK_TELEGRAM_URL,'XXXX (в реальном письме будет приглашение в Telegram)');
  if(!html.includes('cid:artems-project-photo')||!html.includes('Ваши номера участия')||
     !html.includes('4 индивидуальных вопроса'))throw Error('Required preview sections missing');
- if(html.includes(MOCK_ACCESS_URL)||text.includes(MOCK_ACCESS_URL)||
+ if(html.includes(MOCK_TELEGRAM_URL)||text.includes(MOCK_TELEGRAM_URL)||
     MOCK_NUMBERS.some(n=>html.includes(String(n))||text.includes(String(n)))||
-    html.includes('href="https://api.artemcarbon.ru/api/lesson/watch'))
+    html.includes('href="https://api.artemcarbon.ru/api/lesson/watch')||
+    html.includes('href="https://t.me/+'))
   throw Error('Preview contains an unredacted number or lesson access link');
 
  const notice='ПРИМЕР ДЛЯ СОГЛАСОВАНИЯ — оплаты и заказа не было. '+
