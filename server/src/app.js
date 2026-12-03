@@ -469,7 +469,11 @@ app.post('/api/orders',async(req,res)=>{
    notificationUrl:serverOrigin+'/api/payments/tbank/notification',
    successUrl:origin+basePath+'?payment=return',failUrl:origin+basePath+'?payment=failed'});
   const payment=await initPayment(payload,config.endpoint);
-  await pool.query('UPDATE orders SET provider_payment_id=$2 WHERE id=$1',[orderId,String(payment.PaymentId)]);
+  const recorded=await pool.query(
+    'UPDATE orders SET provider_payment_id=$2 WHERE id=$1 '+
+    'AND (provider_payment_id IS NULL OR provider_payment_id=$2) RETURNING id',
+    [orderId,String(payment.PaymentId)]);
+   if(recorded.rowCount!==1)throw Error('Bank PaymentId conflicts with recovered order');
   res.json({orderId,paymentUrl:payment.PaymentURL});
  }catch(err){
   // /Init may have succeeded at the bank even if its response (or the DB write)
