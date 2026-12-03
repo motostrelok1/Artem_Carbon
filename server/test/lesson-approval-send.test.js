@@ -28,6 +28,8 @@ test('complete masked lesson approval email is based on the real production temp
   assert.doesNotMatch(msg.text,/ffffffff/i);
   assert.doesNotMatch(msg.html,/href="https:\/\/api\.artemcarbon\.ru\/api\/lesson\/watch/);
   assert.doesNotMatch(msg.text,/#token=/);
+  assert.doesNotMatch(msg.html,/href="https:\/\/t\.me\/\+/);
+  assert.doesNotMatch(msg.text,/PREVIEW_ONLY_NOT_VALID/);
   assert.equal(msg.messageId,'<artems-lesson-approval-12345678-1234-1234-1234-123456789012@example.org>');
  }finally{
   if(previous===undefined)delete process.env.SMTP_USER;else process.env.SMTP_USER=previous;
