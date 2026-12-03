@@ -1,4 +1,5 @@
 import {formatLessonNumber} from './lesson-numbers.js';
+import {validateTelegramLessonInviteUrl} from './lesson-telegram.js';
 const escapeHtml=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>new Intl.NumberFormat('ru-RU').format(n/100)+' ₽';
 const names={
@@ -32,12 +33,17 @@ export function purchaseMessage(order){
  const bonusHtml=additionalQuestions>0?'<div style="margin:18px 0 16px;padding:14px 16px;border-left:3px solid #f22532;background:#29262b;color:#fff"><strong style="font-size:16px">Ваш бонус: '+additionalQuestions+' индивидуальных '+questionNoun(additionalQuestions)+' Артёму</strong><p style="margin:8px 0 0;font-size:14px;line-height:1.5;color:#e5e5ea">По одному вопросу за каждое дополнительное участие после первого. Связаться с Артёмом можно через Instagram.</p></div>':'';
  const numberText=containsLesson?'\nНомера приобретённых видеоуроков: '+formattedNumbers.join(', ')+'\n':'';
  const numberHtml=containsLesson?'<h3 style="margin:24px 0 10px;color:#fff;font-size:19px;line-height:1.35">Ваши номера участия</h3><p style="font-size:22px;line-height:1.6;font-weight:bold;color:#ff4555;margin:4px 0 12px;word-break:break-word">'+formattedNumbers.map(escapeHtml).join(' · ')+'</p><p style="font-size:13px;line-height:1.5;color:#c2c2ca">Сохраняйте письмо. Действительность номеров определяется реестром оплаченных заказов.</p>':'';
- const accessUrl=containsLesson&&typeof order.lessonAccessUrl==='string'?order.lessonAccessUrl:null;
- if(accessUrl){
-  const link=new URL(accessUrl);
+ // Prefer the paid Telegram channel. Retain legacy signed HTTPS links only
+ // for explicitly configured legacy orders / isolated tests.
+ const telegramUrl=containsLesson&&order.telegramInviteUrl!=null?
+  validateTelegramLessonInviteUrl(order.telegramInviteUrl):null;
+ const legacyUrl=!telegramUrl&&containsLesson&&typeof order.lessonAccessUrl==='string'?order.lessonAccessUrl:null;
+ if(legacyUrl){
+  const link=new URL(legacyUrl);
   if(link.protocol!=='https:'||!link.hash.startsWith('#token=')||!link.pathname.endsWith('/api/lesson/watch'))
    throw Error('Invalid lesson access URL');
  }
+ const accessUrl=telegramUrl||legacyUrl;
  const accessText=accessUrl?'\\nОткрыть ваш видеоурок: '+accessUrl+'\\n':'';
  const accessHtml=accessUrl?'<p><a style="display:inline-block;background:#f22532;padding:12px 18px;color:#fff;text-decoration:none;font-weight:bold" href="'+escapeHtml(accessUrl)+'">Смотреть приобретённый видеоурок</a></p>':'';
  const photoHtml=order.hasProjectPhoto?'<tr><td style="padding:0 28px 24px"><img src="cid:artems-project-photo" alt="Artem Carbon — фото автомобильного проекта" width="544" style="display:block;width:100%;max-width:544px;height:auto;border:0;border-radius:3px"></td></tr>':'';
