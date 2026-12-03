@@ -32,7 +32,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
     if(!previous){res.writeHead(404).end();return}
     if(req.url==='/v2/Cancel'){
      bankCancelRequests.push(payload);
-     if(previous.Status!=='NEW'){res.end(JSON.stringify({Success:false,Status:previous.Status}));return}
+     if(!['NEW','FORM_SHOWED'].includes(previous.Status)){res.end(JSON.stringify({Success:false,Status:previous.Status}));return}
      previous.Status='CANCELED';
     }
     res.end(JSON.stringify({Success:true,...previous}));
@@ -390,6 +390,163 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await db.query(
    'SELECT status FROM orders WHERE id=$1',[abandoned.orderId]
   )).rows[0].status,'cancelled');
+
+
+  // Real automatic cancellation is separately opt-in, even when reconciliation
+  // itself is enabled. A second bank GetState is mandatory after /Cancel.
+  const autoArgs={
+   pool:db,terminalKey:'offline-terminal',password:'CI-only-secret',
+   endpoint:'http://127.0.0.1:'+bankPort+'/v2',
+   logger:{error(){}}
+  };
+  const autoReconcile=overrides=>reconcileReservations({...autoArgs,
+   autoCancel:true,...overrides});
+
+  const autoResponse=await submit(1);
+  assert.equal(autoResponse.status,200);
+  const autoOrder=await autoResponse.json();
+  const autoPaymentId='offline-'+counter;
+  const autoHeld=await db.query(
+   'SELECT number FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [autoOrder.orderId]);
+  assert.equal(autoHeld.rowCount,1,'automatic-cancel candidate has one held number');
+  const allPreviousCancels=bankCancelRequests.length;
+
+  const beforeExpiry=await autoReconcile();
+  assert.ok(!beforeExpiry.some(x=>x.orderId===autoOrder.orderId),
+   'automatic Cancel never runs before the full 30-minute deadline');
+  assert.equal(bankCancelRequests.length,allPreviousCancels);
+  await db.query(
+   "UPDATE lesson_number_pool SET reservation_expires_at=NOW()-INTERVAL '1 minute' WHERE reserved_order_id=$1",
+   [autoOrder.orderId]);
+
+  const noAuto=await reconcileReservations({...autoArgs,autoCancel:false});
+  assert.ok(noAuto.some(x=>x.orderId===autoOrder.orderId&&x.released===0),
+   'explicit disabled auto-cancel still safely preserves NEW pending hold');
+  assert.equal(bankCancelRequests.length,allPreviousCancels);
+
+  // A wrong bank amount is not an unpaid-state authorization to Cancel.
+  bankStates.get(autoPaymentId).Amount=1;
+  const wrongAmount=await autoReconcile();
+  assert.ok(wrongAmount.some(x=>x.orderId===autoOrder.orderId&&x.released===0));
+  assert.equal(bankCancelRequests.length,allPreviousCancels,
+   'mismatching GetState must not trigger bank Cancel');
+  bankStates.get(autoPaymentId).Amount=200000;
+
+  // Simulate Cancel reaching bank, but the second GetState failing. Keep the
+  // number until another independent status inquiry proves CANCELED.
+  let getStateCalls=0;
+  const loseSecondState=async(url,options)=>{
+   if(url.endsWith('/GetState')&&++getStateCalls===2)
+    return {ok:false,json:async()=>({})};
+   return fetch(url,options);
+  };
+  const uncertainCancel=await autoReconcile({fetcher:loseSecondState});
+  assert.ok(uncertainCancel.some(x=>x.orderId===autoOrder.orderId&&x.released===0&&x.reason==='error'),
+   'lost confirmation after bank Cancel preserves ticket and pending order');
+  assert.equal(bankStates.get(autoPaymentId).Status,'CANCELED');
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',
+   [autoOrder.orderId])).rows[0].status,'pending');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [autoOrder.orderId])).rows[0].n,1);
+  assert.equal(bankCancelRequests.length,allPreviousCancels+1,
+   'exactly one signed Cancel sent for the expired NEW payment');
+  assert.ok(validToken(bankCancelRequests.at(-1),'CI-only-secret'));
+
+  // Next timer run recovers an already CANCELED bank result idempotently.
+  const recoveredAuto=await autoReconcile();
+  assert.ok(recoveredAuto.some(x=>x.orderId===autoOrder.orderId&&x.released===1));
+  assert.equal(bankCancelRequests.length,allPreviousCancels+1,
+   'never send another Cancel when the bank is already CANCELED');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [autoOrder.orderId])).rows[0].n,1);
+  assert.equal((await db.query(
+   'SELECT status FROM orders WHERE id=$1',[autoOrder.orderId]
+  )).rows[0].status,'cancelled');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM email_outbox WHERE order_id=$1',
+   [autoOrder.orderId])).rows[0].n,0);
+  assert.ok(!(await autoReconcile()).some(x=>x.orderId===autoOrder.orderId));
+
+  // FORM_SHOWED means the customer opened the checkout but did not pay.
+  // T-Bank allows Cancel of this unpaid status: verify the actual automatic
+  // NEW/FORM_SHOWED → Cancel → GetState → release flow in one successful run.
+  const formResponse=await submit(1);
+  assert.equal(formResponse.status,200);
+  const formOrder=await formResponse.json();
+  const formPaymentId='offline-'+counter;
+  bankStates.get(formPaymentId).Status='FORM_SHOWED';
+  await db.query(
+   "UPDATE lesson_number_pool SET reservation_expires_at=NOW()-INTERVAL '1 minute' WHERE reserved_order_id=$1",
+   [formOrder.orderId]);
+  const canceledForm=await autoReconcile();
+  assert.ok(canceledForm.some(x=>x.orderId===formOrder.orderId&&
+   x.released===1&&x.cancelAttempted===true),
+   'bank FORM_SHOWED is cancelled and ticket released after verified CANCELED');
+  assert.equal(bankStates.get(formPaymentId).Status,'CANCELED');
+  assert.equal(bankCancelRequests.length,allPreviousCancels+2);
+  assert.ok(validToken(bankCancelRequests.at(-1),'CI-only-secret'));
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [formOrder.orderId])).rows[0].n,0);
+  assert.equal((await db.query(
+   'SELECT bank_status,released_quantity FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [formOrder.orderId])).rows[0].bank_status,'CANCELED');
+
+  // A paid payment is never a candidate for automated bank Cancel, even if
+  // the reservation is long overdue or status becomes AUTHORIZED/CONFIRMED.
+  const paidStateResponse=await submit(1);
+  assert.equal(paidStateResponse.status,200);
+  const paidStateOrder=await paidStateResponse.json();
+  const paidStatePaymentId='offline-'+counter;
+  bankStates.get(paidStatePaymentId).Status='CONFIRMED';
+  await db.query(
+   "UPDATE lesson_number_pool SET reservation_expires_at=NOW()-INTERVAL '1 minute' WHERE reserved_order_id=$1",
+   [paidStateOrder.orderId]);
+  const blockedPaid=await autoReconcile();
+  assert.ok(blockedPaid.some(x=>x.orderId===paidStateOrder.orderId&&
+   x.released===0&&x.reason==='bank_state_not_safe'),
+   'never Cancel a bank payment that has already been confirmed');
+  assert.equal(bankCancelRequests.length,allPreviousCancels+2);
+  assert.equal((await db.query(
+   'SELECT status FROM orders WHERE id=$1',[paidStateOrder.orderId]
+  )).rows[0].status,'pending',
+   'out-of-order bank-confirmation notification remains for manual processing');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [paidStateOrder.orderId])).rows[0].n,1);
+
+
+  // Simulate a payment changing from NEW to CONFIRMED *between* GetState and
+  // Cancel. This is an especially dangerous race for a single-stage terminal:
+  // the worker must not release any serial or treat it as unpaid.
+  bankStates.get(paidStatePaymentId).Status='NEW';
+  const attemptsBeforeRace=bankCancelRequests.length;
+  let movedToPaid=false;
+  const racingBank=async(url,options)=>{
+   if(url.endsWith('/Cancel')&&!movedToPaid){
+    movedToPaid=true;
+    bankStates.get(paidStatePaymentId).Status='CONFIRMED';
+   }
+   return fetch(url,options);
+  };
+  const race=await autoReconcile({fetcher:racingBank});
+  assert.ok(race.some(x=>x.orderId===paidStateOrder.orderId&&
+   x.released===0&&x.reason==='cancellation_unconfirmed'),
+   'bank becomes CONFIRMED immediately before Cancel; no numbers released');
+  assert.equal(movedToPaid,true);
+  assert.equal(bankStates.get(paidStatePaymentId).Status,'CONFIRMED');
+  assert.equal(bankCancelRequests.length,attemptsBeforeRace+1);
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',
+   [paidStateOrder.orderId])).rows[0].status,'pending');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [paidStateOrder.orderId])).rows[0].n,1);
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [paidStateOrder.orderId])).rows[0].n,0);
 
 
   {
