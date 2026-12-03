@@ -4,8 +4,10 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import pg from 'pg';
-import {scryptSync} from 'node:crypto';
-import {createToken,validToken,cancelNewPayment,getPaymentState} from '../src/tbank.js';
+import {scryptSync,randomUUID} from 'node:crypto';
+import {createToken,validToken,cancelNewPayment,getPaymentState,checkOrder} from '../src/tbank.js';
+import {recoverMissingPaymentIds} from '../src/init-recovery.js';
+import {reserveLessonNumbers} from '../src/lesson-numbers.js';
 import {purchaseMessage} from '../src/email-template.js';
 import {reconcileReservations} from '../src/reservation-reconciler.js';
 
@@ -21,12 +23,19 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
  const bankStates=new Map();
  const mockBank=createServer(async(req,res)=>{
   try{
-   if(req.method!=='POST'||!['/v2/Init','/v2/GetState','/v2/Cancel'].includes(req.url)){res.writeHead(404).end();return}
+   if(req.method!=='POST'||!['/v2/Init','/v2/GetState','/v2/Cancel','/v2/CheckOrder'].includes(req.url)){res.writeHead(404).end();return}
    const parts=[];
    for await(const chunk of req)parts.push(chunk);
    const payload=JSON.parse(Buffer.concat(parts).toString('utf8'));
    if(!validToken(payload,'CI-only-secret')){res.writeHead(400).end();return}
    res.setHeader('Content-Type','application/json');
+   if(req.url==='/v2/CheckOrder'){
+    const payments=[...bankStates.values()].filter(x=>x.OrderId===payload.OrderId)
+     .map(x=>({PaymentId:x.PaymentId,Amount:x.Amount,Status:x.Status,Success:true}));
+    res.end(JSON.stringify({Success:true,TerminalKey:payload.TerminalKey,
+     OrderId:payload.OrderId,Payments:payments}));
+    return;
+   }
    if(req.url!=='/v2/Init'){
     const previous=bankStates.get(String(payload.PaymentId));
     if(!previous){res.writeHead(404).end();return}
@@ -58,12 +67,12 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    '001_sales.sql','002_email_outbox.sql','003_course_buyer.sql',
    '004_lesson_numbers.sql','005_checkout_consents.sql',
    '006_pre_payment_reservations.sql','007_reservation_reconciliation.sql',
-   '008_fiscal_promo.sql','009_smoke_payment_url.sql'
+   '008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql'
   ]){
    await db.query(await readFile(new URL('../sql/'+file,import.meta.url),'utf8'));
   }
   // Reapplying the additive migration must be safe on a populated schema.
-  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql','009_smoke_payment_url.sql']){
+  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql']){
    await db.query(await readFile(new URL('../sql/'+migration,import.meta.url),'utf8'));
   }
   const migrationShape=await db.query(`SELECT
