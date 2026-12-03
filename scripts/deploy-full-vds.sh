@@ -101,6 +101,12 @@ if [[ -f "$SERVER_DIR/sql/010_init_recovery_audit.sql" ]]; then
   echo "Lost Init payment recovery audit schema verified."
 fi
 
+# Record current public offer acceptance and policy version before checkout.
+if [[ -f "$SERVER_DIR/sql/011_offer_acceptance.sql" ]]; then
+  runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d artems_carbon < "$SERVER_DIR/sql/011_offer_acceptance.sql"
+  echo "Buyer offer acceptance schema verified."
+fi
+
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm install --omit=dev"
 runuser -u artems-carbon -- bash -lc "cd '$SERVER_DIR' && npm test"
 
