@@ -1,0 +1,20 @@
+[Unit]
+Description=Artem Carbon PostgreSQL backup and isolated restore verification
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+WorkingDirectory=/
+Environment=BACKUP_DB_NAME=artems_carbon
+Environment=BACKUP_DIR=/var/backups/artems-carbon
+ExecStart=/bin/bash /usr/local/libexec/artems-carbon/backup-production-verified.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/backups/artems-carbon
+UMask=0077
+TimeoutStartSec=1800
