@@ -481,12 +481,13 @@ app.post('/api/orders',async(req,res)=>{
  if(req.headers.origin!==origin)return reject(res,403,'Forbidden origin');
  if(!paymentConfigured())return reject(res,503,'Payment configuration incomplete');
  let buyer=null;let consents=null;
- if(Array.isArray(req.body?.items)&&req.body.items[0]?.sku==='video_lesson'){
-  try{
+ try{
+  // Do not allow bypassing the visible legal checkboxes via direct API calls,
+  // for either videos or tangible goods.
+  consents=validateCheckoutConsents(req.body?.buyer);
+  if(Array.isArray(req.body?.items)&&req.body.items[0]?.sku==='video_lesson')
    buyer=validateCourseBuyer(req.body?.buyer);
-   consents=validateCheckoutConsents(req.body?.buyer);
-  }catch(err){return reject(res,400,err.message)}
- }
+ }catch(err){return reject(res,400,err.message)}
  const email=buyer?.email||String(req.body?.email||'').trim().toLowerCase();
  if(!validEmail(email))return reject(res,400,'Valid email required');
  let item;try{item=validateCart(req.body.items)}catch{return reject(res,400,'Invalid product or quantity')}
@@ -501,10 +502,17 @@ app.post('/api/orders',async(req,res)=>{
   if(item.sku==='video_lesson')await reserveLessonNumbers(client,orderId,item.quantity);
   if(item.sku==='video_lesson'){
    await client.query(`UPDATE orders SET buyer_last_name=$2,buyer_first_name=$3,buyer_patronymic=$4,buyer_phone=$5,buyer_instagram=$6,
-      personal_data_consent_at=NOW(),
+      personal_data_consent_at=NOW(),offer_accepted_at=NOW(),
+      offer_version=$7,
       marketing_email_consent_at=CASE WHEN $8::boolean THEN NOW() ELSE NULL END,
       consent_policy_version=$7 WHERE id=$1`,
     [orderId,buyer.lastName,buyer.firstName,buyer.patronymic,buyer.phone,buyer.instagram,'2026-12-02',consents.marketingConsent]);
+  }else{
+   // Even if only email is collected for a product, record the affirmative
+   // offer and personal-data consents before contacting T-Bank.
+   await client.query(`UPDATE orders SET personal_data_consent_at=NOW(),
+     offer_accepted_at=NOW(),offer_version=$2,consent_policy_version=$2
+     WHERE id=$1`,[orderId,'2026-12-02']);
   }
   await client.query('COMMIT');
  }catch(err){await client.query('ROLLBACK');console.error('order insert failed',err);
