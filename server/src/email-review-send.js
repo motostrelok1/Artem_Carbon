@@ -27,7 +27,8 @@ export function makeReviewEmail(order,photoPath,{uuid=randomUUID()}={}){
   id:order.id,email:order.email,amount_kopecks:1000,items:order.items,
   hasProjectPhoto:true,lessonNumbers:[]
  });
- const notice='ТЕСТ МАКЕТА — повторное письмо для проверки оформления. '+
+ const revision=process.env.EMAIL_REVIEW_VERSION==='2'?' №2':'';
+ const notice='ТЕСТ МАКЕТА'+revision+' — повторное письмо для проверки оформления. '+
   'Новой оплаты и нового заказа не было.';
  const banner='<div style="margin:12px 0;padding:12px 14px;'+
   'border:1px solid #ff737c;background:#35232a;color:#fff;'+
@@ -36,7 +37,7 @@ export function makeReviewEmail(order,photoPath,{uuid=randomUUID()}={}){
   throw Error('Unexpected buyer email template: image not present');
  const senderDomain=String(process.env.SMTP_USER||'').split('@').at(-1);
  return {...m,
-  subject:'[ТЕСТ МАКЕТА] '+m.subject,
+  subject:'[ТЕСТ МАКЕТА]'+(revision?' [МАКЕТ №2]':'')+' '+m.subject,
   text:notice+'\n\n'+m.text,
   html:m.html.replace('</h1>','</h1>'+banner),
   messageId:'<artems-review-'+uuid+'@'+senderDomain+'>',

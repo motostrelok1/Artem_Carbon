@@ -460,7 +460,7 @@ echo "Full website + admin + API deployed on this VDS over HTTPS."
 # never calls the bank, and can send only to the expected review recipient.
 REVIEW_UNIT_SOURCE="$REPO_DIR/config/systemd/artems-carbon-mail-preview-20261202.service"
 REVIEW_UNIT_TARGET="/etc/systemd/system/artems-carbon-mail-preview-20261202.service"
-REVIEW_MARKER="$APP_ROOT/.email-preview-20261202-attempted"
+REVIEW_MARKER="$APP_ROOT/.email-preview-20261203-v2-attempted"
 if [[ -f "$REVIEW_UNIT_SOURCE" && -f "$SERVER_DIR/src/email-review-send.js" ]]; then
   install -o root -g root -m 0644 "$REVIEW_UNIT_SOURCE" "$REVIEW_UNIT_TARGET"
   systemctl daemon-reload

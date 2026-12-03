@@ -68,3 +68,27 @@ test('project email photo is selected for lessons and promo only',()=>{
  const path=resolveLessonPhotoPath({override:null});
  assert.equal(basename(path||''),'5.jpg');
 });
+
+
+test('purchase emails use fixed 600px table layout with responsive mobile fallback',()=>{
+ const mail=purchaseMessage({
+  id:'12345678-1234-1234-1234-123456789012',email:'buyer@example.org',
+  amount_kopecks:1000,items:[{sku:'promo_carbon_care',quantity:1,
+   unit_price_kopecks:1000}],hasProjectPhoto:true
+ });
+ assert.match(mail.html,/width="600" align="center" class="email-shell" style="width:600px;max-width:100%/);
+ assert.match(mail.html,/@media only screen and \(max-width:620px\)/);
+ assert.match(mail.html,/<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%"/);
+ assert.match(mail.html,/width="544" style="display:block;width:100%;max-width:544px/);
+ assert.match(mail.html,/font-size:16px;line-height:1.65/);
+ assert.match(mail.html,/font-size:15px;line-height:1.4/);
+ assert.match(mail.html,/table-layout:fixed;background:#fff;color:#222/);
+ assert.match(mail.html,/width="62%"/);
+ assert.match(mail.html,/width="15%"/);
+ assert.match(mail.html,/width="23%"/);
+ assert.ok(mail.html.indexOf('cid:artems-project-photo')<mail.html.indexOf('Оплата подтверждена'));
+ assert.match(mail.html,/Итого: 10 ₽/);
+ assert.match(mail.text,/Памятка/);
+ assert.doesNotMatch(mail.html,/Номера ваших видеоуроков/);
+ assert.ok(!mail.html.includes('<main style="max-width:650px"'));
+});

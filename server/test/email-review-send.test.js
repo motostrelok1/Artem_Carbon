@@ -52,7 +52,27 @@ test('one-time sender does not mutate orders, email_outbox, or initiate bank req
  const deployPath=candidates.find(url=>existsSync(url));
  assert.ok(deployPath,'deployment script must exist in checkout or VDS repo');
  const deploy=readFileSync(deployPath,'utf8');
- assert.match(deploy,/REVIEW_MARKER=.*email-preview-20261202-attempted/);
+ assert.match(deploy,/REVIEW_MARKER=.*email-preview-20261203-v2-attempted/);
  assert.match(deploy,/install -o root -g root -m 0600 \/dev\/null "\$REVIEW_MARKER"/);
  assert.match(deploy,/systemctl start artems-carbon-mail-preview-20261202\.service/);
+});
+
+test('review v2 subject and notice distinguish corrected layout from prior draft',()=>{
+ const prior=process.env.EMAIL_REVIEW_VERSION;
+ const priorUser=process.env.SMTP_USER;
+ process.env.EMAIL_REVIEW_VERSION='2';
+ process.env.SMTP_USER='sender@example.org';
+ try{
+  const m=makeReviewEmail(order,'/opt/artems-carbon/site/5.jpg',{uuid:'12345678-1234-1234-1234-123456789012'});
+  assert.match(m.subject,/^\[ТЕСТ МАКЕТА\] \[МАКЕТ №2\]/);
+  assert.match(m.html,/ТЕСТ МАКЕТА №2/);
+  assert.match(m.html,/class="email-shell" style="width:600px;max-width:100%/);
+  assert.match(m.html,/cid:artems-project-photo/);
+  assert.match(m.text,/Новой оплаты и нового заказа не было/);
+ }finally{
+  if(prior===undefined)delete process.env.EMAIL_REVIEW_VERSION;
+  else process.env.EMAIL_REVIEW_VERSION=prior;
+  if(priorUser===undefined)delete process.env.SMTP_USER;
+  else process.env.SMTP_USER=priorUser;
+ }
 });

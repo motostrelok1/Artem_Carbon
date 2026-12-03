@@ -11,6 +11,7 @@ Group=artems-carbon
 WorkingDirectory=/opt/artems-carbon/server
 EnvironmentFile=/opt/artems-carbon/server/.env
 Environment=NODE_ENV=production
+Environment=EMAIL_REVIEW_VERSION=2
 ExecStart=/usr/bin/node /opt/artems-carbon/server/src/email-review-send.js
 NoNewPrivileges=true
 PrivateTmp=true
