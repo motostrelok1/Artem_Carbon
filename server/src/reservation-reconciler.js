@@ -28,7 +28,7 @@ export function isSafeUnpaidBankState(state,order,terminalKey){
 
 // Called only inside a transaction. Keep lock ordering identical to the
 // payment-confirmation webhook: SELECT order FOR UPDATE, then advisory pool lock.
-async function releaseLockedReservation(client,order,state,terminalKey){
+export async function releaseLockedReservation(client,order,state,terminalKey){
  if(!isSafeTerminalBankState(state,order,terminalKey))
   return {released:0,reason:'bank_state_not_safe'};
  const current=await client.query(
