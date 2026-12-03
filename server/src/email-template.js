@@ -26,9 +26,10 @@ export function purchaseMessage(order){
    lessonNumbers.some(n=>!Number.isInteger(n)||n<1||n>9500)))throw Error('Paid lesson serial numbers missing or invalid');
  const formattedNumbers=lessonNumbers.map(formatLessonNumber);
  const additionalQuestions=containsLesson?Math.max(0,lessonCount-1):0;
- const bonusText=additionalQuestions>0?'\\nВаш бонус: '+additionalQuestions+
-  ' индивидуальных вопроса(-ов) Артёму за дополнительные участия. Для связи: Instagram.\\n':'';
- const bonusHtml=additionalQuestions>0?'<div style="margin:18px 0 16px;padding:14px 16px;border-left:3px solid #f22532;background:#29262b;color:#fff"><strong style="font-size:16px">Ваш бонус: '+additionalQuestions+' индивидуальных вопросов Артёму</strong><p style="margin:8px 0 0;font-size:14px;line-height:1.5;color:#e5e5ea">По одному вопросу за каждое дополнительное участие после первого. Связаться с Артёмом можно через Instagram.</p></div>':'';
+ const questionNoun=n=>n%100>=11&&n%100<=14?'вопросов':n%10===1?'вопрос':n%10>=2&&n%10<=4?'вопроса':'вопросов';
+ const bonusText=additionalQuestions>0?'\nВаш бонус: '+additionalQuestions+' индивидуальных '+questionNoun(additionalQuestions)+
+  ' Артёму (за дополнительные участия после первого).\n':'';
+ const bonusHtml=additionalQuestions>0?'<div style="margin:18px 0 16px;padding:14px 16px;border-left:3px solid #f22532;background:#29262b;color:#fff"><strong style="font-size:16px">Ваш бонус: '+additionalQuestions+' индивидуальных '+questionNoun(additionalQuestions)+' Артёму</strong><p style="margin:8px 0 0;font-size:14px;line-height:1.5;color:#e5e5ea">По одному вопросу за каждое дополнительное участие после первого. Связаться с Артёмом можно через Instagram.</p></div>':'';
  const numberText=containsLesson?'\nНомера приобретённых видеоуроков: '+formattedNumbers.join(', ')+'\n':'';
  const numberHtml=containsLesson?'<h3 style="margin:24px 0 10px;color:#fff;font-size:19px;line-height:1.35">Ваши номера участия</h3><p style="font-size:22px;line-height:1.6;font-weight:bold;color:#ff4555;margin:4px 0 12px;word-break:break-word">'+formattedNumbers.map(escapeHtml).join(' · ')+'</p><p style="font-size:13px;line-height:1.5;color:#c2c2ca">Сохраняйте письмо. Действительность номеров определяется реестром оплаченных заказов.</p>':'';
  const accessUrl=containsLesson&&typeof order.lessonAccessUrl==='string'?order.lessonAccessUrl:null;
