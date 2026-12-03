@@ -43,10 +43,10 @@ export function purchaseMessage(order){
  const tr=rows.map(x=>`<tr><td width="62%" style="padding:13px 12px;border-bottom:1px solid #e9e9eb;font-size:15px;line-height:1.4;word-break:break-word">${escapeHtml(x.name)}</td><td width="15%" align="center" style="padding:13px 5px;border-bottom:1px solid #e9e9eb;font-size:15px">${x.quantity}</td><td width="23%" align="right" style="padding:13px 12px;border-bottom:1px solid #e9e9eb;font-size:15px;white-space:nowrap">${escapeHtml(fmt(x.price*x.quantity))}</td></tr>`).join('');
  // Email-safe layout: fixed width presentation table with an adaptive 100% fallback.
  // Critical styles are inline for Mail.ru and other desktop mail readers.
- const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+ const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@media only screen and (max-width:620px){.email-shell{width:100%!important;max-width:100%!important}.email-shell td{word-wrap:break-word}}</style></head>
 <body style="margin:0;padding:0;background:#101014;color:#fff;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;background:#101014"><tr><td align="center" style="padding:22px 10px">
-<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" align="center" style="width:100%;max-width:600px;border-collapse:collapse;background:#1c1d22">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" align="center" class="email-shell" style="width:600px;max-width:100%;border-collapse:collapse;background:#1c1d22">
 <tr><td style="padding:26px 28px 20px">
 <h1 style="margin:0;color:#fff;font-size:27px;line-height:1.2;font-weight:800;letter-spacing:.4px">ARTEM <span style="color:#f22532">CARBON</span></h1>
 </td></tr>
