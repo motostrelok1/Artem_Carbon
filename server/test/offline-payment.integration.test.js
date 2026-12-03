@@ -5,7 +5,7 @@ import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import pg from 'pg';
 import {scryptSync} from 'node:crypto';
-import {createToken,validToken} from '../src/tbank.js';
+import {createToken,validToken,cancelNewPayment,getPaymentState} from '../src/tbank.js';
 import {purchaseMessage} from '../src/email-template.js';
 import {reconcileReservations} from '../src/reservation-reconciler.js';
 
@@ -285,6 +285,107 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.ok(!doubleRelease.some(x=>x.orderId===secondOrder),
    'a cancelled order never enters reconciliation again');
 
+  // Full abandoned video checkout: a real mock /Init reserves one ticket,
+  // GetState keeps saying NEW after 30 min, and only a signed mock /Cancel
+  // followed by a fresh matching GetState permits release and an audit row.
+  // The real production DB, ticket pool and T-Bank terminal are NOT used.
+  const availableBeforeRetry=await db.query(
+   'SELECT number FROM lesson_number_pool WHERE order_id IS NULL AND reserved_order_id IS NULL');
+  assert.equal(availableBeforeRetry.rowCount,1,
+   'the earlier confirmed cancellation returned exactly one available number');
+  const freedNumber=availableBeforeRetry.rows[0].number;
+  const abandonedResponse=await submit(1);
+  assert.equal(abandonedResponse.status,200,
+   'the recovered ticket can be reserved for a different checkout');
+  const abandoned=await abandonedResponse.json();
+  const abandonedPaymentId='offline-'+counter;
+  assert.equal(bankRequests.at(-1).Amount,200000,'new video checkout totals 2000 RUB');
+  assert.equal(bankStates.get(abandonedPaymentId).Status,'NEW');
+  assert.notEqual(abandoned.orderId,secondOrder);
+  const abandonedHold=await db.query(
+   'SELECT number FROM lesson_number_pool WHERE reserved_order_id=$1',[abandoned.orderId]);
+  assert.deepEqual(abandonedHold.rows.map(x=>x.number),[freedNumber],
+   'new unpaid buyer gets exactly the previously released number');
+  const priorAudit=await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [abandoned.orderId]);
+  assert.equal(priorAudit.rows[0].n,0);
+
+  // Simulate expiration by moving only the isolated DB clock; do not wait
+  // 30 real minutes or change any VDS reservations.
+  await db.query(
+   "UPDATE lesson_number_pool SET reservation_expires_at=NOW()-INTERVAL '1 minute' WHERE reserved_order_id=$1",
+   [abandoned.orderId]);
+  const params={terminalKey:'offline-terminal',password:'CI-only-secret',
+   paymentId:abandonedPaymentId,endpoint:'http://127.0.0.1:'+bankPort+'/v2'};
+  const beforeCancelState=await getPaymentState(params);
+  assert.equal(beforeCancelState.Status,'NEW');
+  const reconcileWithBank=()=>reconcileReservations({
+   pool:db,terminalKey:'offline-terminal',password:'CI-only-secret',
+   endpoint:params.endpoint,logger:{error(){}}
+  });
+  const whileOpen=await reconcileWithBank();
+  assert.ok(whileOpen.some(x=>x.orderId===abandoned.orderId&&x.released===0),
+   'deadline alone cannot release a still-open bank payment');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [abandoned.orderId])).rows[0].n,1);
+
+  const bankCancel=await cancelNewPayment(params);
+  assert.equal(bankCancel.Status,'CANCELED',
+   'mock bank accepted the signed Cancel for unpaid NEW operation');
+  assert.equal(bankStates.get(abandonedPaymentId).Status,'CANCELED');
+  const confirmedFinal=await getPaymentState(params);
+  assert.equal(confirmedFinal.Status,'CANCELED',
+   'independent GetState confirms bank terminal cancellation');
+  assert.equal(confirmedFinal.OrderId,abandoned.orderId);
+  assert.equal(confirmedFinal.Amount,200000);
+
+  const finalOutcome=await reconcileWithBank();
+  assert.ok(finalOutcome.some(x=>x.orderId===abandoned.orderId&&
+   x.released===1&&x.reason==='released'),
+   'only bank-confirmed CANCELED permits release of the reserved ticket');
+  const lastOrder=await db.query(
+   'SELECT status,provider_payment_id FROM orders WHERE id=$1',[abandoned.orderId]);
+  assert.equal(lastOrder.rows[0].status,'cancelled');
+  assert.equal(String(lastOrder.rows[0].provider_payment_id),abandonedPaymentId);
+  const releasedSerial=await db.query(
+   'SELECT number,reserved_order_id,order_id,reservation_expires_at FROM lesson_number_pool WHERE number=$1',
+   [freedNumber]);
+  assert.equal(releasedSerial.rows[0].number,freedNumber);
+  assert.equal(releasedSerial.rows[0].reserved_order_id,null);
+  assert.equal(releasedSerial.rows[0].order_id,null);
+  assert.equal(releasedSerial.rows[0].reservation_expires_at,null);
+  const cancellationAudit=await db.query(
+   'SELECT bank_status,released_quantity,provider_payment_id FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [abandoned.orderId]);
+  assert.equal(cancellationAudit.rowCount,1);
+  assert.equal(cancellationAudit.rows[0].bank_status,'CANCELED');
+  assert.equal(cancellationAudit.rows[0].released_quantity,1);
+  assert.equal(cancellationAudit.rows[0].provider_payment_id,abandonedPaymentId);
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM email_outbox WHERE order_id=$1',
+   [abandoned.orderId])).rows[0].n,0,
+   'no confirmation email for a cancelled unpaid order');
+  assert.equal((await db.query('SELECT sold_lessons FROM public_lesson_sales'))
+   .rows[0].sold_lessons,0,'unpaid cancellation never increases sales counter');
+  assert.ok(!(await reconcileWithBank()).some(x=>x.orderId===abandoned.orderId),
+   'second reconciliation does not release twice');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [abandoned.orderId])).rows[0].n,1,'exactly one durable cancellation audit');
+  const lateConfirmation={TerminalKey:'offline-terminal',PaymentId:abandonedPaymentId,
+   OrderId:abandoned.orderId,Amount:200000,Success:true,Status:'CONFIRMED'};
+  const lateResponse=await notify({
+   ...lateConfirmation,Token:createToken(lateConfirmation,'CI-only-secret')
+  });
+  assert.equal(lateResponse.status,409,
+   'late CONFIRMED for cancelled order is flagged for manual bank review, not sold');
+  assert.equal((await db.query(
+   'SELECT status FROM orders WHERE id=$1',[abandoned.orderId]
+  )).rows[0].status,'cancelled');
+
+
   {
   // Restart with ordinary sales OFF and admin-only 10 RUB fiscal test ON.
   await new Promise(resolve=>{app.once('exit',resolve);app.kill('SIGTERM')});
@@ -324,6 +425,24 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie?.startsWith('artems_admin='));
+  const cancelledAdmin=await fetch(base+'/api/admin/orders?status=cancelled',{
+   headers:{Cookie:cookie}
+  });
+  assert.equal(cancelledAdmin.status,200);
+  const cancelledAdminData=await cancelledAdmin.json();
+  const abandonedReport=cancelledAdminData.items.find(x=>x.order_id===abandoned.orderId);
+  assert.ok(abandonedReport,'abandoned checkout is visible in the admin order report');
+  assert.equal(abandonedReport.status,'cancelled');
+  assert.equal(abandonedReport.amount_kopecks,'200000');
+  assert.equal(abandonedReport.active_numbers.length,0,
+   'cancelled checkout exposes no active ticket numbers to the admin');
+  const adminAnalytics=await fetch(base+'/api/admin/analytics?period=all',{
+   headers:{Cookie:cookie}
+  });
+  assert.equal(adminAnalytics.status,200);
+  assert.equal((await adminAnalytics.json()).paidOrders,0,
+   'abandoned checkout never contributes to paid sales analytics');
+
   assert.equal((await smokeRequest(cookie,'https://evil.example')).status,403);
   const start=await smokeRequest(cookie);
   assert.equal(start.status,200);
