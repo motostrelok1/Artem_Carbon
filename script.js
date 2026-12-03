@@ -83,7 +83,7 @@ document.getElementById('checkoutPaymentButton').addEventListener('click',async(
  if(!ARTEMS_API){message.textContent='Онлайн-оплата временно недоступна. Заказ не создан.';return;}
  try{
   message.textContent='Создаём заказ…';
-  await createPayment('video_lesson',qty,values.email,{...values,personalConsent:consentPersonal.checked,marketingConsent:consentMarketing.checked});
+  await createPayment('video_lesson',qty,values.email,{...values,personalConsent:consentPersonal.checked,offerConsent:consentOffer.checked,marketingConsent:consentMarketing.checked});
  }catch(error){message.textContent=error.message}
 });const menu=document.getElementById('mobileNav');document.getElementById('mobileMenu').addEventListener('click',()=>menu.classList.toggle('open'));menu.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>menu.classList.remove('open')));
 /* Play ASAP where permitted; explicit gesture fallback for browser autoplay policy. */
@@ -326,7 +326,7 @@ document.getElementById('checkoutPaymentButton').addEventListener('click',async(
  if(!ARTEMS_API){message.textContent='Оплата пока не подключена. Заказ не создан.';return;}
  if(!input.value.trim()||!input.reportValidity()){input.focus();message.textContent='Укажите email';return;}
  const skus={helmet:'carbon_helmet',spoon:'carbon_spoon',knife:'carbon_knife'};
- try{message.textContent='Создаём заказ…';await createPayment(skus[current],quantity,input.value.trim())}
+ try{message.textContent='Создаём заказ…';await createPayment(skus[current],quantity,input.value.trim(),{personalConsent:$('productPrivacyConsent').checked,offerConsent:$('productOfferConsent').checked,marketingConsent:false})}
  catch(error){message.textContent=error.message}
 });
  $('productCheckoutExpand').addEventListener('click',()=>{
