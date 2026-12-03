@@ -519,6 +519,36 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    [paidStateOrder.orderId])).rows[0].n,1);
 
 
+  // Simulate a payment changing from NEW to CONFIRMED *between* GetState and
+  // Cancel. This is an especially dangerous race for a single-stage terminal:
+  // the worker must not release any serial or treat it as unpaid.
+  bankStates.get(paidStatePaymentId).Status='NEW';
+  const attemptsBeforeRace=bankCancelRequests.length;
+  let movedToPaid=false;
+  const racingBank=async(url,options)=>{
+   if(url.endsWith('/Cancel')&&!movedToPaid){
+    movedToPaid=true;
+    bankStates.get(paidStatePaymentId).Status='CONFIRMED';
+   }
+   return fetch(url,options);
+  };
+  const race=await autoReconcile({fetcher:racingBank});
+  assert.ok(race.some(x=>x.orderId===paidStateOrder.orderId&&
+   x.released===0&&x.reason==='cancellation_unconfirmed'),
+   'bank becomes CONFIRMED immediately before Cancel; no numbers released');
+  assert.equal(movedToPaid,true);
+  assert.equal(bankStates.get(paidStatePaymentId).Status,'CONFIRMED');
+  assert.equal(bankCancelRequests.length,attemptsBeforeRace+1);
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',
+   [paidStateOrder.orderId])).rows[0].status,'pending');
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',
+   [paidStateOrder.orderId])).rows[0].n,1);
+  assert.equal((await db.query(
+   'SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',
+   [paidStateOrder.orderId])).rows[0].n,0);
+
+
   {
   // Restart with ordinary sales OFF and admin-only 10 RUB fiscal test ON.
   await new Promise(resolve=>{app.once('exit',resolve);app.kill('SIGTERM')});
