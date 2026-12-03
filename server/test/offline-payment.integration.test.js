@@ -67,12 +67,12 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    '001_sales.sql','002_email_outbox.sql','003_course_buyer.sql',
    '004_lesson_numbers.sql','005_checkout_consents.sql',
    '006_pre_payment_reservations.sql','007_reservation_reconciliation.sql',
-   '008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql'
+   '008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql','011_offer_acceptance.sql'
   ]){
    await db.query(await readFile(new URL('../sql/'+file,import.meta.url),'utf8'));
   }
   // Reapplying the additive migration must be safe on a populated schema.
-  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql']){
+  for(const migration of ['006_pre_payment_reservations.sql','007_reservation_reconciliation.sql','008_fiscal_promo.sql','009_smoke_payment_url.sql','010_init_recovery_audit.sql','011_offer_acceptance.sql']){
    await db.query(await readFile(new URL('../sql/'+migration,import.meta.url),'utf8'));
   }
   const migrationShape=await db.query(`SELECT
@@ -115,7 +115,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   const buyer={
    lastName:'Иванов',firstName:'Иван',patronymic:'Иванович',
    phone:'+7 (999) 123-45-67',email:'buyer@example.org',instagram:'@artems_carbon',
-   personalConsent:true,marketingConsent:false
+   personalConsent:true,offerConsent:true,marketingConsent:false
   };
   const create=await fetch(base+'/api/orders',{
    method:'POST',headers:{'Content-Type':'application/json','Origin':'https://motostrelok1.github.io'},
@@ -154,8 +154,10 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   const pending=await db.query('SELECT status FROM orders WHERE id=$1',[orderId]);
   assert.equal(pending.rows[0].status,'pending');
   const storedConsents=await db.query(
-   'SELECT personal_data_consent_at,marketing_email_consent_at FROM orders WHERE id=$1',[orderId]);
+   'SELECT personal_data_consent_at,marketing_email_consent_at,offer_accepted_at,offer_version FROM orders WHERE id=$1',[orderId]);
   assert.ok(storedConsents.rows[0].personal_data_consent_at,'required consent has timestamp');
+   assert.ok(storedConsents.rows[0].offer_accepted_at,'offer acceptance has timestamp');
+   assert.equal(storedConsents.rows[0].offer_version,'2026-12-02');
   assert.equal(storedConsents.rows[0].marketing_email_consent_at,null,
    'declined marketing opt-in is NOT recorded as consent');
 
