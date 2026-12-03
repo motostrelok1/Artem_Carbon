@@ -804,11 +804,11 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    body:JSON.stringify({...second,Token:createToken(second,'CI-only-secret')})})).status,200);
   assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:ambiguousRecovery.id}))[0].result,'ambiguous');
   assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[ambiguousRecovery.id])).rows[0].provider_payment_id,null);
-  const wrongAmount=await createOrphan('NEW');
-  bankStates.get(wrongAmount.paymentId).Amount=1;
-  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:wrongAmount.id}))[0].result,'bank_mismatch');
-  assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[wrongAmount.id])).rows[0].provider_payment_id,null);
-  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',[wrongAmount.id])).rows[0].n,1);
+  const wrongAmountRecovery=await createOrphan('NEW');
+  bankStates.get(wrongAmountRecovery.paymentId).Amount=1;
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:wrongAmountRecovery.id}))[0].result,'bank_mismatch');
+  assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[wrongAmountRecovery.id])).rows[0].provider_payment_id,null);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',[wrongAmountRecovery.id])).rows[0].n,1);
   assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM payment_recovery_audit WHERE order_id=ANY($1::uuid[])',
    [[pendingRecovery.id,paidRecovery.id,cancelledRecovery.id]])).rows[0].n,3);
 
