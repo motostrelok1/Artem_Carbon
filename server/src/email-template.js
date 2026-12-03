@@ -49,8 +49,8 @@ export function purchaseMessage(order){
  // Email-safe layout: fixed width presentation table with an adaptive 100% fallback.
  // Critical styles are inline for Mail.ru and other desktop mail readers.
  const html=`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>@media only screen and (max-width:620px){.email-shell{width:100%!important;max-width:100%!important}.email-shell td{word-wrap:break-word}}</style></head>
-<body style="margin:0;padding:0;background:#101014;color:#fff;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
-<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;background:#101014"><tr><td align="center" style="padding:22px 10px">
+<body style="margin:0;padding:0;background:#ffffff;color:#222;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;background:#ffffff"><tr><td align="center" style="padding:22px 10px">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="600" align="center" class="email-shell" style="width:600px;max-width:100%;border-collapse:collapse;background:#1c1d22">
 <tr><td style="padding:26px 28px 20px">
 <h1 style="margin:0;color:#fff;font-size:27px;line-height:1.2;font-weight:800;letter-spacing:.4px">ARTEM <span style="color:#f22532">CARBON</span></h1>

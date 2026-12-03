@@ -411,11 +411,49 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   const sold=await db.query('SELECT sold_lessons FROM public_lesson_sales');
   assert.equal(Number(sold.rows[0].sold_lessons),0);
   const state=await fetch(base+'/api/admin/fiscal-smoke',{headers:{Cookie:cookie}});
-  assert.equal((await state.json()).order.status,'paid');
+  const firstPaidStatus=await state.json();
+  assert.equal(firstPaidStatus.order.status,'paid');
+  assert.equal(firstPaidStatus.completedPayments,1);
+  assert.equal(firstPaidStatus.maxCompletedPayments,2);
+  assert.equal(firstPaidStatus.canCreate,true,'one more admin-only payment is allowed');
+
+  const repeatResponse=await smokeRequest(cookie);
+  assert.equal(repeatResponse.status,200,'second independent 10 RUB order can be created');
+  const repeat=await repeatResponse.json();
+  assert.equal(repeat.amountKopecks,1000);
+  assert.notEqual(repeat.orderId,smoke.orderId,'second order has a new identity');
+  assert.notEqual(repeat.paymentUrl,smoke.paymentUrl,'second order has a new checkout link');
+  assert.equal(bankRequests.at(-1).Amount,1000);
+  assert.equal(bankRequests.at(-1).Receipt.Items[0].Tax,'none');
+  assert.equal((await smokeRequest(cookie)).status,409,
+   'cannot start a third attempt while second payment is pending');
+
+  const repeatEvent={TerminalKey:'offline-terminal',PaymentId:'offline-'+counter,
+   OrderId:repeat.orderId,Amount:1000,Success:true,Status:'CONFIRMED'};
+  const repeatSigned={...repeatEvent,Token:createToken(repeatEvent,'CI-only-secret')};
+  assert.equal((await notify(repeatSigned)).status,200,
+   'second signed 10 RUB bank payment confirms successfully');
+  assert.equal((await notify(repeatSigned)).status,200,
+   'second webhook is idempotent');
+  const repeatOrder=await db.query('SELECT status FROM orders WHERE id=$1',[repeat.orderId]);
+  assert.equal(repeatOrder.rows[0].status,'paid');
+  const repeatMail=await db.query('SELECT COUNT(*)::int AS n FROM email_outbox WHERE order_id=$1',[repeat.orderId]);
+  assert.equal(repeatMail.rows[0].n,1,'second purchase queues its own confirmation email');
+  const repeatNumbers=await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE order_id=$1 OR reserved_order_id=$1',[repeat.orderId]);
+  assert.equal(repeatNumbers.rows[0].n,0,'second promo order cannot issue lesson numbers');
+  const capResult=await fetch(base+'/api/admin/fiscal-smoke',{headers:{Cookie:cookie}});
+  const cappedStatus=await capResult.json();
+  assert.equal(cappedStatus.completedPayments,2);
+  assert.equal(cappedStatus.pendingPayments,0);
+  assert.equal(cappedStatus.canCreate,false);
+  assert.equal((await smokeRequest(cookie)).status,409,'third paid 10 RUB test is blocked');
+
   const refund={...event,Status:'REFUNDED'};
   assert.equal((await notify({...refund,Token:createToken(refund,'CI-only-secret')})).status,200);
   const refunded=await db.query('SELECT status FROM orders WHERE id=$1',[smoke.orderId]);
   assert.equal(refunded.rows[0].status,'refunded');
+  const afterRefund=await fetch(base+'/api/admin/fiscal-smoke',{headers:{Cookie:cookie}});
+  assert.equal((await afterRefund.json()).canCreate,false,'refund does not reset the two-test limit');
   }
 
 

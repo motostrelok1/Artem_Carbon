@@ -92,3 +92,26 @@ test('purchase emails use fixed 600px table layout with responsive mobile fallba
  assert.doesNotMatch(mail.html,/Номера ваших видеоуроков/);
  assert.ok(!mail.html.includes('<main style="max-width:650px"'));
 });
+
+
+test('outside email background is white; central 600px Artem Carbon card remains dark',()=>{
+ const base={
+  id:'12345678-1234-1234-1234-123456789012',email:'buyer@example.org',
+  amount_kopecks:1000,items:[{sku:'promo_carbon_care',quantity:1,unit_price_kopecks:1000}],
+  hasProjectPhoto:true
+ };
+ const m=purchaseMessage(base);
+ assert.match(m.html,/<body style="margin:0;padding:0;background:#ffffff;color:#222/);
+ assert.match(m.html,/<table role="presentation"[^>]*width="100%" style="width:100%;background:#ffffff"/);
+ assert.match(m.html,/class="email-shell" style="width:600px;max-width:100%;border-collapse:collapse;background:#1c1d22"/);
+ assert.match(m.html,/cid:artems-project-photo/);
+ assert.match(m.html,/Оплата подтверждена/);
+ assert.match(m.html,/Итого: 10 ₽/);
+ const lesson=purchaseMessage({
+  ...base,amount_kopecks:200000,
+  items:[{sku:'video_lesson',quantity:1,unit_price_kopecks:200000}],
+  lessonNumbers:[5]
+ });
+ assert.match(lesson.html,/<body style="margin:0;padding:0;background:#ffffff/);
+ assert.match(lesson.html,/background:#1c1d22/);
+});

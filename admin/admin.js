@@ -65,8 +65,7 @@ async function loadFiscalSmoke(){
  const d=await api('/api/admin/fiscal-smoke');
  const start=$('fiscalSmokeStart'),cancel=$('fiscalSmokeCancel');
  const info=$('fiscalSmokeStatus');
- const existing=d.order&&d.order.status!=='cancelled';
- start.disabled=!d.enabled||!d.bankConfigured||!d.emailEnabled||Boolean(existing);
+ start.disabled=!d.canCreate;
  cancel.hidden=!(d.enabled&&d.order?.status==='pending'&&d.order.provider_payment_id);
  const link=$('fiscalSmokePayLink');
  link.hidden=true;
@@ -86,18 +85,25 @@ async function loadFiscalSmoke(){
    message+='Ссылка первого платежа не была сохранена. Не создавайте второй: '+
     'при статусе NEW первый можно безопасно отменить через кнопку ниже.';
   }else if(x.status==='cancelled'){
-   message+='Банк подтвердил отмену прежней неоплаченной попытки. '+
-    (d.enabled?'Теперь можно создать новую оплату на 10 ₽.':'Тест выключен.');
+   message+='Банк подтвердил отмену неоплаченной попытки. '+
+    (d.canCreate?'Можно создать следующую оплату на 10 ₽.':'Следующая оплата пока недоступна.');
+  }else if(d.canCreate){
+   message+='Первая покупка учтена. Можно провести ЕЩЁ ОДИН контрольный платёж на 10 ₽.';
+  }else if(d.completedPayments>=d.maxCompletedPayments){
+   message+='Оба контрольных платежа выполнены. Новые тестовые оплаты заблокированы.';
+  }else if(d.pendingPayments>0){
+   message+='Есть незавершённая попытка: повторная оплата запрещена до сверки.';
   }else{
-   message+='Повторная оплата заблокирована.';
+   message+='Новая тестовая оплата недоступна. Проверьте настройки.';
   }
-  info.textContent=message;
+  info.textContent=message+' Подтверждённых проверок: '+d.completedPayments+
+   ' из '+d.maxCompletedPayments+'.';
  }else if(!d.enabled){
   info.textContent='Изолированный тест выключен на VDS. Требуется FISCAL_SMOKE_ENABLED=true при PAYMENTS_ENABLED=false.';
  }else if(!d.bankConfigured||!d.emailEnabled){
   info.textContent='Для теста требуются банковские параметры и включённая отправка email.';
  }else{
-  info.textContent='Доступен один контрольный заказ на реальные 10 ₽.';
+  info.textContent='Доступен контрольный платёж на реальные 10 ₽. Не более двух подтверждённых проверок.';
  }
 }
 const loaders={overview:loadOverview,analytics:loadAnalytics,orders:loadOrders,catalog:loadCatalog,mail:loadMail,system:loadSystem};
