@@ -31,9 +31,10 @@ export async function initPayment(payload,baseUrl,fetcher=fetch){
  return result;
 }
 
-// Cancel ONLY an unpaid NEW payment, after a fresh and verified GetState.
-// Callers must check response identity and record the order as canceled only
-// after the bank has confirmed a CANCELED status.
+// Cancel ONLY a bank-verified unpaid NEW or FORM_SHOWED payment.
+// The caller must first check bank and order identity, serialize against the
+// webhook, then independently verify the final GetState CANCELED before
+// releasing any reserved lesson number. Never use this to refund paid orders.
 export async function cancelNewPayment({terminalKey,password,paymentId,endpoint},fetcher=fetch){
  if(!terminalKey||!password||!paymentId||!endpoint)throw Error('Cancel configuration incomplete');
  const payload={TerminalKey:terminalKey,PaymentId:String(paymentId)};
