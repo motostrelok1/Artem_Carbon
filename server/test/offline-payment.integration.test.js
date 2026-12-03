@@ -747,6 +747,71 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal((await afterRefund.json()).canCreate,false,'refund does not reset the two-test limit');
   }
 
+  // /Init succeeded at bank but DB never received its PaymentId.
+  // Restore synthetic no-stock setup only inside disposable CI PostgreSQL.
+  await db.query("UPDATE lesson_number_pool SET reserved_order_id=NULL,reserved_at=NULL,reservation_expires_at=NULL WHERE reserved_order_id=$1 AND order_id IS NULL",[created[0].orderId]);
+  const ownerId=(await db.query('SELECT id FROM customers WHERE email=$1',[buyer.email])).rows[0].id;
+  const rescue={pool:db,terminalKey:'offline-terminal',password:'CI-only-secret',
+   endpoint:'http://127.0.0.1:'+bankPort+'/v2',logger:{error(){}}};
+  const createOrphan=async(state='NEW')=>{
+   const id=randomUUID(),c=await db.connect();
+   try{
+    await c.query('BEGIN');
+    await c.query('INSERT INTO orders(id,customer_id,amount_kopecks) VALUES($1,$2,200000)',[id,ownerId]);
+    await c.query("INSERT INTO order_items(order_id,sku,quantity,unit_price_kopecks) VALUES($1,'video_lesson',1,200000)",[id]);
+    await reserveLessonNumbers(c,id,1);
+    await c.query('COMMIT');
+   }catch(error){await c.query('ROLLBACK').catch(()=>{});throw error}finally{c.release()}
+   const payload={TerminalKey:'offline-terminal',OrderId:id,Amount:200000};
+   const response=await fetch(rescue.endpoint+'/Init',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({...payload,Token:createToken(payload,'CI-only-secret')})
+   });
+   assert.equal(response.status,200);
+   const info=await response.json();
+   bankStates.get(info.PaymentId).Status=state;
+   await db.query("UPDATE orders SET created_at=NOW()-INTERVAL '5 minutes' WHERE id=$1",[id]);
+   return {id,paymentId:info.PaymentId};
+  };
+  const lookup=await checkOrder({...rescue,orderId:unknownOrderId});
+  assert.deepEqual(lookup,[]);
+  const missing=await recoverMissingPaymentIds({...rescue,onlyOrderId:unknownOrderId});
+  assert.equal(missing[0].result,'not_found');
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',[unknownOrderId])).rows[0].n,1);
+
+  const pendingRecovery=await createOrphan('NEW');
+  const initCalls=bankRequests.length;
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:pendingRecovery.id}))[0].result,'linked_pending');
+  assert.equal(bankRequests.length,initCalls,'recovery must never re-run /Init');
+  assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[pendingRecovery.id])).rows[0].provider_payment_id,pendingRecovery.paymentId);
+  assert.deepEqual(await recoverMissingPaymentIds({...rescue,onlyOrderId:pendingRecovery.id}),[]);
+
+  const paidRecovery=await createOrphan('CONFIRMED');
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:paidRecovery.id}))[0].result,'paid');
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',[paidRecovery.id])).rows[0].status,'paid');
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE order_id=$1',[paidRecovery.id])).rows[0].n,1);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM email_outbox WHERE order_id=$1',[paidRecovery.id])).rows[0].n,1);
+
+  const cancelledRecovery=await createOrphan('CANCELED');
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:cancelledRecovery.id}))[0].result,'cancelled');
+  assert.equal((await db.query('SELECT status FROM orders WHERE id=$1',[cancelledRecovery.id])).rows[0].status,'cancelled');
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_reservation_release_audit WHERE order_id=$1',[cancelledRecovery.id])).rows[0].n,1);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',[cancelledRecovery.id])).rows[0].n,0);
+
+  const ambiguousRecovery=await createOrphan('NEW');
+  const second={TerminalKey:'offline-terminal',OrderId:ambiguousRecovery.id,Amount:200000};
+  assert.equal((await fetch(rescue.endpoint+'/Init',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({...second,Token:createToken(second,'CI-only-secret')})})).status,200);
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:ambiguousRecovery.id}))[0].result,'ambiguous');
+  assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[ambiguousRecovery.id])).rows[0].provider_payment_id,null);
+  const wrongAmount=await createOrphan('NEW');
+  bankStates.get(wrongAmount.paymentId).Amount=1;
+  assert.equal((await recoverMissingPaymentIds({...rescue,onlyOrderId:wrongAmount.id}))[0].result,'bank_mismatch');
+  assert.equal((await db.query('SELECT provider_payment_id FROM orders WHERE id=$1',[wrongAmount.id])).rows[0].provider_payment_id,null);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM lesson_number_pool WHERE reserved_order_id=$1',[wrongAmount.id])).rows[0].n,1);
+  assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM payment_recovery_audit WHERE order_id=ANY($1::uuid[])',
+   [[pendingRecovery.id,paidRecovery.id,cancelledRecovery.id]])).rows[0].n,3);
+
 
 
  }finally{
