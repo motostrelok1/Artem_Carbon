@@ -1,0 +1,19 @@
+[Unit]
+Description=One-time Artem Carbon test email with live private Telegram button
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=artems-carbon
+Group=artems-carbon
+WorkingDirectory=/opt/artems-carbon/server
+EnvironmentFile=/opt/artems-carbon/server/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/artems-carbon/server/src/telegram-review-send.js
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+TimeoutStartSec=60
