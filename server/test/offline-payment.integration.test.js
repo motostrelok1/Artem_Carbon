@@ -16,6 +16,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
 }, async()=>{
  const db=new pg.Pool({connectionString:dbUrl,max:3});
  const bankRequests=[];
+ const bankCancelRequests=[];
  let counter=0;let rejectNextInit=false;
  const bankStates=new Map();
  const mockBank=createServer(async(req,res)=>{
@@ -30,6 +31,7 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
     const previous=bankStates.get(String(payload.PaymentId));
     if(!previous){res.writeHead(404).end();return}
     if(req.url==='/v2/Cancel'){
+     bankCancelRequests.push(payload);
      if(previous.Status!=='NEW'){res.end(JSON.stringify({Success:false,Status:previous.Status}));return}
      previous.Status='CANCELED';
     }
@@ -334,6 +336,10 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   const bankCancel=await cancelNewPayment(params);
   assert.equal(bankCancel.Status,'CANCELED',
    'mock bank accepted the signed Cancel for unpaid NEW operation');
+  assert.equal(bankCancelRequests.length,1,'only one bank Cancel request is made');
+  assert.equal(bankCancelRequests[0].PaymentId,abandonedPaymentId);
+  assert.ok(validToken(bankCancelRequests[0],'CI-only-secret'),
+   'Cancel is authenticated with the correct mock terminal secret');
   assert.equal(bankStates.get(abandonedPaymentId).Status,'CANCELED');
   const confirmedFinal=await getPaymentState(params);
   assert.equal(confirmedFinal.Status,'CANCELED',
@@ -367,8 +373,8 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
    'SELECT COUNT(*)::int AS n FROM email_outbox WHERE order_id=$1',
    [abandoned.orderId])).rows[0].n,0,
    'no confirmation email for a cancelled unpaid order');
-  assert.equal((await db.query('SELECT sold_lessons FROM public_lesson_sales'))
-   .rows[0].sold_lessons,0,'unpaid cancellation never increases sales counter');
+  assert.equal(Number((await db.query('SELECT sold_lessons FROM public_lesson_sales'))
+   .rows[0].sold_lessons),0,'unpaid cancellation never increases sales counter');
   assert.ok(!(await reconcileWithBank()).some(x=>x.orderId===abandoned.orderId),
    'second reconciliation does not release twice');
   assert.equal((await db.query(
