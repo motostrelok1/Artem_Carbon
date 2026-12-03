@@ -608,6 +608,38 @@ test('isolated T-Bank payment: Init, signed CONFIRMED, serials, email queue, dup
   assert.equal(abandonedReport.amount_kopecks,'200000');
   assert.equal(abandonedReport.active_numbers.length,0,
    'cancelled checkout exposes no active ticket numbers to the admin');
+
+  assert.equal((await fetch(base+'/api/admin/unpaid-orders')).status,401,
+   'confidential unpaid order list requires admin authentication');
+  assert.equal((await fetch(base+'/api/admin/unpaid-orders?status=wrong',{
+   headers:{Cookie:cookie}
+  })).status,400,'unknown unpaid filter rejected');
+  const reportResponse=await fetch(base+'/api/admin/unpaid-orders?status=all',{
+   headers:{Cookie:cookie}
+  });
+  assert.equal(reportResponse.status,200);
+  assert.match(reportResponse.headers.get('cache-control'),/no-store/);
+  const report=await reportResponse.json();
+  assert.ok(report.metrics.pending>=1);
+  assert.ok(report.metrics.cancelled>=1);
+  assert.ok(report.metrics.missing_payment_id>=1);
+  const pendingNoId=report.items.find(x=>x.order_id===unknownOrderId);
+  assert.ok(pendingNoId,'missing PaymentId checkout is visible in the report');
+  assert.equal(pendingNoId.bank_review_required,true);
+  assert.equal(pendingNoId.held_numbers.length,1);
+  assert.ok(pendingNoId.reservation_expires_at);
+  const cancelledReport=report.items.find(x=>x.order_id===abandoned.orderId);
+  assert.ok(cancelledReport,'cancelled order is visible in unpaid analytics');
+  assert.equal(cancelledReport.status,'cancelled');
+  assert.equal(cancelledReport.cancellation_bank_status,'CANCELED');
+  assert.ok(cancelledReport.released_at);
+  assert.equal(cancelledReport.held_numbers.length,0);
+  const cancelledOnly=await fetch(base+'/api/admin/unpaid-orders?status=cancelled',{
+   headers:{Cookie:cookie}
+  });
+  assert.equal(cancelledOnly.status,200);
+  assert.ok((await cancelledOnly.json()).items.every(x=>x.status==='cancelled'));
+
   const adminAnalytics=await fetch(base+'/api/admin/analytics?period=all',{
    headers:{Cookie:cookie}
   });
