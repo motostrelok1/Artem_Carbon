@@ -168,6 +168,57 @@ app.get('/api/admin/orders',adminAuth,async(req,res)=>{
   res.json({total:total.rows[0].total,page,pageSize:limit,items:result.rows});
  }catch(err){console.error('orders unavailable',err);reject(res,503,'Orders unavailable')}
 });
+// Admin-only unpaid orders report. Bank information is the last known webhook
+// or recorded reconciliation outcome, NOT a live GetState query.
+app.get('/api/admin/unpaid-orders',adminAuth,async(req,res)=>{
+ const status=String(req.query.status||'all'),page=Number(req.query.page||1);
+ if(!['all','pending','cancelled'].includes(status)||!Number.isSafeInteger(page)||
+    page<1||page>100000)return reject(res,400,'Invalid report filter');
+ const pageSize=30;
+ try{
+  const [counts,rows]=await Promise.all([
+   pool.query(`SELECT COUNT(*)::int AS total,
+    COUNT(*) FILTER(WHERE status='pending')::int AS pending,
+    COUNT(*) FILTER(WHERE status='cancelled')::int AS cancelled,
+    COUNT(*) FILTER(WHERE status='pending' AND provider_payment_id IS NULL
+      AND created_at<NOW()-INTERVAL '2 minutes')::int AS missing_payment_id,
+    (SELECT COUNT(DISTINCT o.id)::int FROM orders o
+      JOIN lesson_number_pool n ON n.reserved_order_id=o.id
+      WHERE o.status='pending' AND n.reservation_expires_at<NOW()) AS expired_holds
+    FROM orders WHERE status IN ('pending','cancelled')`),
+   pool.query(`SELECT o.id::text AS order_id,o.created_at,o.status,
+     o.amount_kopecks::text,c.email,o.provider_payment_id,
+     COALESCE((SELECT json_agg(json_build_object('sku',i.sku,'quantity',i.quantity)
+      ORDER BY i.id) FROM order_items i WHERE i.order_id=o.id),'[]'::json) AS items,
+     COALESCE((SELECT array_agg(n.number ORDER BY n.number) FROM lesson_number_pool n
+      WHERE n.reserved_order_id=o.id AND n.order_id IS NULL),'{}'::int[]) AS held_numbers,
+     (SELECT MIN(n.reservation_expires_at) FROM lesson_number_pool n
+      WHERE n.reserved_order_id=o.id AND n.order_id IS NULL) AS reservation_expires_at,
+     a.bank_status AS cancellation_bank_status,a.reconciled_at AS released_at,
+     r.bank_status AS recovered_bank_status,r.outcome AS recovery_outcome,
+     (SELECT e.status FROM payment_events e WHERE e.order_id=o.id
+      ORDER BY e.created_at DESC LIMIT 1) AS last_webhook_status,
+     (o.status='pending' AND o.provider_payment_id IS NULL
+      AND o.created_at<NOW()-INTERVAL '2 minutes') AS bank_review_required
+    FROM orders o JOIN customers c ON c.id=o.customer_id
+    LEFT JOIN lesson_reservation_release_audit a ON a.order_id=o.id
+    LEFT JOIN payment_recovery_audit r ON r.order_id=o.id
+    WHERE o.status IN ('pending','cancelled')
+      AND ($1::text='all' OR o.status=$1)
+    ORDER BY o.created_at DESC,o.id DESC LIMIT $2 OFFSET $3`,
+    [status,pageSize,(page-1)*pageSize])
+  ]);
+  const metrics=counts.rows[0];
+  const total=status==='pending'?metrics.pending:status==='cancelled'?metrics.cancelled:metrics.total;
+  res.setHeader('Cache-Control','private, no-store');
+  res.setHeader('Pragma','no-cache');
+  res.json({total,page,pageSize,metrics,items:rows.rows});
+ }catch(err){
+  console.error('unpaid orders report failed',err.name);
+  reject(res,503,'Unpaid orders report unavailable');
+ }
+});
+
 // Restricted personal data; no public buyer list and no banking card details.
 app.get('/api/admin/buyers',adminAuth,async(req,res)=>{
  const page=Number(req.query.page||1),search=String(req.query.search||'').trim();
