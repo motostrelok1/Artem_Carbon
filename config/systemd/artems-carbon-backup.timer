@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Artem Carbon PostgreSQL backup with restore test
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+AccuracySec=1m
+Persistent=true
+Unit=artems-carbon-backup.service
+
+[Install]
+WantedBy=timers.target
