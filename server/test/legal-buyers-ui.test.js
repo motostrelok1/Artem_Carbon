@@ -87,3 +87,20 @@ test('legal links in footer and both checkouts open a full-height scrollable dia
   assert.match(page,/1\. /);
  }
 });
+
+
+test('buyer checkout captures mandatory offer and data consents for videos and goods',async()=>{
+ const siteJs=await site('script.js');
+ const server=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
+ const migration=await readFile(new URL('../sql/011_offer_acceptance.sql',import.meta.url),'utf8');
+ assert.match(siteJs,/offerConsent:consentOffer\.checked/);
+ assert.match(siteJs,/personalConsent:consentPersonal\.checked/);
+ assert.match(siteJs,/offerConsent:\$\('productOfferConsent'\)\.checked/);
+ assert.match(siteJs,/personalConsent:\$\('productPrivacyConsent'\)\.checked/);
+ assert.match(server,/consents=validateCheckoutConsents\(req\.body\?\.buyer\)/);
+ assert.match(server,/offer_accepted_at=NOW\(\)/);
+ assert.match(server,/offer_version=\$7/);
+ assert.match(server,/offer_version=\$2/);
+ assert.match(migration,/ADD COLUMN IF NOT EXISTS offer_accepted_at TIMESTAMPTZ/);
+ assert.match(migration,/ADD COLUMN IF NOT EXISTS offer_version TEXT/);
+});
