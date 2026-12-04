@@ -295,10 +295,10 @@ app.get('/api/admin/system',adminAuth,(req,res)=>{
   editableSettings:false,fiscalSmokeEnabled:fiscalSmokeEnabled&&!enabled});
 });
 // Internal 10 RUB digital promo test. Never visible in public checkout.
-// Up to THREE actually completed 10 RUB diagnostic purchases. Canceled attempts
+// Up to FOUR actually completed 10 RUB diagnostic purchases. Canceled attempts
 // remain in history but can be retried; an unknown or pending Init blocks new
 // attempts until the bank state is reconciled. Never open public checkout.
-const MAX_FISCAL_SMOKE_COMPLETED=3;
+const MAX_FISCAL_SMOKE_COMPLETED=4;
 async function fiscalSmokeCounts(db=pool){
  const result=await db.query(`
   SELECT
@@ -350,7 +350,7 @@ app.post('/api/admin/fiscal-smoke',adminAuth,async(req,res)=>{
    await client.query('ROLLBACK');
    return reject(res,409,counts.unresolved>0?
     'Existing fiscal test is unresolved. Reconcile the bank before retry':
-    'Maximum of three completed 10 RUB fiscal tests reached');
+    'Maximum of four completed 10 RUB fiscal tests reached');
   }
   const customer=await client.query(
    'INSERT INTO customers(email) VALUES($1) ON CONFLICT(email) DO UPDATE SET email=EXCLUDED.email RETURNING id',
