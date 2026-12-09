@@ -1002,3 +1002,9 @@ footer .footer-legal a:hover{color:#ff6f79}
  .legal-modal-close{width:46px;height:46px}
  .legal-modal-heading h2{font-size:17px}
 }
+
+/* Operational sales pause 2026-12-09: clear notice on landing and both checkout dialogs. */
+.sales-pause-notice{display:block;margin:14px 0;padding:12px 15px;border:1px solid #f2a3a9;border-left:4px solid #f22532;border-radius:5px;background:rgba(35,12,17,.90);color:#fff;line-height:1.4;font-size:14px}
+.sales-pause-notice strong{display:block;font-size:15px}
+.sales-pause-notice span{display:block;margin-top:4px;color:#f4d3d6}
+button:disabled{cursor:not-allowed}
