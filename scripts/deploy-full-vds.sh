@@ -262,6 +262,13 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 30s;
     }
+    # Operational pause 2026-12-09: do not issue new T-Bank /Init calls.
+    # Preserve the signed webhook route and existing payment/email processing.
+    location = /api/orders {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 403 '{"error":"Продажи временно приостановлены"}';
+    }
     location ^~ /api/ {
         limit_req zone=ac_api burst=20;
         limit_req_dry_run off;
@@ -352,6 +359,13 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 30s;
+    }
+    # Operational pause 2026-12-09: do not issue new T-Bank /Init calls.
+    # Preserve the signed webhook route and existing payment/email processing.
+    location = /api/orders {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 403 '{"error":"Продажи временно приостановлены"}';
     }
     location ^~ /api/ {
         limit_req zone=ac_api burst=20;
