@@ -1,5 +1,7 @@
+const SALES_PAUSED=true; // Operational freeze: never call the bank for new orders.
 const ARTEMS_API=document.querySelector('meta[name="artems-api-base"]')?.content?.trim()||'';
 async function createPayment(sku,quantity,email,buyer=null){
+ if(SALES_PAUSED)throw new Error("Продажи временно приостановлены");
  if(!ARTEMS_API)throw new Error('Оплата пока не подключена');
  const endpoint=new URL('/api/orders',ARTEMS_API);
  const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
@@ -19,7 +21,7 @@ const consentPersonal=document.getElementById('coursePersonalConsent');
 const consentOffer=document.getElementById('courseOfferConsent');
 const consentMarketing=document.getElementById('courseMarketingConsent');
 const checkoutPayButton=document.getElementById('checkoutPaymentButton');
-function syncCheckoutConsents(){checkoutPayButton.disabled=!(consentPersonal.checked&&consentOffer.checked)}
+function syncCheckoutConsents(){checkoutPayButton.disabled=SALES_PAUSED||!(consentPersonal.checked&&consentOffer.checked)}
 consentPersonal.addEventListener('change',syncCheckoutConsents);
 consentOffer.addEventListener('change',syncCheckoutConsents);
 syncCheckoutConsents();
