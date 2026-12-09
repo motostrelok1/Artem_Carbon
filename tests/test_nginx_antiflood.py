@@ -33,7 +33,7 @@ class AntiFloodConfigTests(unittest.TestCase):
         self.assertEqual(vhost.count("location ^~ /api/ {"), 2)
         # Operational pause must survive the deploy's regenerated Nginx vhosts.
         self.assertEqual(vhost.count("location = /api/orders {"), 2)
-        for loc in re.findall(r"location = /api/orders \\{(.*?)\\n    \\}", vhost, re.S):
+        for loc in re.findall(r"location = /api/orders \{(.*?)\n    \}", vhost, re.S):
             self.assertIn("return 403", loc)
             self.assertIn("Cache-Control", loc)
             self.assertNotIn("proxy_pass", loc)
