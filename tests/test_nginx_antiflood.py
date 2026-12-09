@@ -31,6 +31,12 @@ class AntiFloodConfigTests(unittest.TestCase):
         self.assertIn("limit_req_zone $binary_remote_addr zone=ac_admin_login:10m rate=5r/m;", zones)
         self.assertIn("limit_conn_zone $binary_remote_addr zone=ac_api_connections:10m;", zones)
         self.assertEqual(vhost.count("location ^~ /api/ {"), 2)
+        # Operational pause must survive the deploy's regenerated Nginx vhosts.
+        self.assertEqual(vhost.count("location = /api/orders {"), 2)
+        for loc in re.findall(r"location = /api/orders \\{(.*?)\\n    \\}", vhost, re.S):
+            self.assertIn("return 403", loc)
+            self.assertIn("Cache-Control", loc)
+            self.assertNotIn("proxy_pass", loc)
         self.assertEqual(vhost.count("location = /api/admin/login {"), 2)
         self.assertEqual(vhost.count("location = /api/payments/tbank/notification {"), 2)
         self.assertEqual(vhost.count("limit_req zone=ac_api burst=20;"), 2)
@@ -69,6 +75,17 @@ class AntiFloodConfigTests(unittest.TestCase):
             self.assertIn("proxy_pass http://127.0.0.1:3002;", loc)
         self.assertIn("location ^~ /.well-known/acme-challenge/", vhost)
         self.assertIn("server_name www.artemcarbon.ru;", vhost)
+
+    def test_sales_pause_frontend(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        js = (ROOT / "script.js").read_text(encoding="utf-8")
+        for item in ("Продажи временно приостановлены",
+                     'id="checkoutPaymentButton" disabled',
+                     'id="productCheckoutContinue" disabled'):
+            self.assertIn(item, html)
+        self.assertIn("const SALES_PAUSED=true", js)
+        self.assertIn("if(SALES_PAUSED)throw new Error", js)
+        self.assertIn("checkoutPayButton.disabled=SALES_PAUSED||", js)
 
     @unittest.skipUnless(shutil.which("nginx") and shutil.which("openssl"), "Nginx and OpenSSL are required")
     def test_nginx_syntax_with_isolated_certificate(self):
